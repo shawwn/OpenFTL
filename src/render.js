@@ -252,7 +252,7 @@ function drawShip(ctx, ship, t, ui) {
   const sensors = ui.sensors ?? 3;
   const seen = (/** @type {number} */ roomId) => {
     if (ship.side === 'player') return sensors >= 1 || it.crew.some((c) => c.team === 'player' && it.tiles[c.tile].room === roomId);
-    return sensors >= 2 || it.crew.some((c) => c.team === 'player' && it.tiles[c.tile].room === roomId);
+    return sensors >= 2 || roomId === it.lockRoom || it.crew.some((c) => c.team === 'player' && it.tiles[c.tile].room === roomId);
   };
   const v = ship.view;
   ctx.save();
@@ -425,6 +425,30 @@ function drawShip(ctx, ship, t, ui) {
       ctx.font = 'bold 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(c.busy === 'fire' ? '\u2668' : c.busy === 'fight' ? '\u2694' : c.busy === 'sabotage' ? '\u26A0' : '\u2692', c.x + 12, ty + 4);
+    }
+  }
+
+  // Mind-controlled crew glow purple.
+  for (const c of it.crew) {
+    if (!c.mindT || !seen(it.tiles[c.tile].room)) continue;
+    ctx.strokeStyle = `rgba(200,120,255,${0.6 + 0.3 * Math.sin(t * 8)})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 16, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // A hacking drone attached to a room: a pulsing marker on the room.
+  if (it.lockRoom !== undefined && it.lockRoom >= 0) {
+    const r = ship.layout.rooms.find((rm) => rm.id === it.lockRoom);
+    if (r) {
+      const x = (r.x + r.w) * TILE - 10, y = r.y * TILE + 10;
+      ctx.fillStyle = '#9dff6b';
+      ctx.beginPath();
+      ctx.arc(x, y, 7 + Math.sin(t * 6), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(157,255,107,0.5)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x * TILE + 2, r.y * TILE + 2, r.w * TILE - 4, r.h * TILE - 4);
     }
   }
 

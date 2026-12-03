@@ -21,6 +21,7 @@ OpenFTL contains **no game content**. It plays using the data file from your own
 * **Weapons**: tap a weapon card, then tap a room on the enemy ship to aim. The round button powers a weapon on or off. With **Autofire** on, weapons keep firing at their target.
 * **Crew**: tap a crew member (on the ship or in the Crew tab), then tap a room to send them there. Crew fight fires, patch breaches and repair systems in the room they are in. Someone has to be at the helm for the ship to dodge; crew at stations also speed up weapons, shields and engines.
 * **Teleporter** (ships that have one): put crew in the teleporter room, then use Send crew in the Crew tab and tap an enemy room. Recall brings them back once it recharges. Crew still aboard an enemy ship when it breaks apart are lost.
+* **Hacking and mind control** (ships that have them): buttons in the Crew tab. Hack, then tap an enemy system room; Pulse when ready. Mind control, then tap an enemy crew member.
 * **Doors**: tap a door to open or close it. Purple doors are airlocks: opening one vents that room to space, which puts out fires (and suffocates anyone inside). The Crew tab has open all and close all buttons.
 * **Pause**: the button at the top, or Space on a keyboard. Keys 1 to 9 select weapons.
 
@@ -58,7 +59,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Augments from your blueprints: ships start with theirs, stores sell them, rewards can include them, and the ship screen sells them back. Effects are modeled for the weapon re-loader, shield charge booster and FTL recharge booster; others can be owned but do nothing yet
 
-Not yet: most augment effects, hacking, mind control and other advanced systems, weapons, repair and combat skills, music.
+* Hacking: launch a hacking drone at an enemy system (uses a drone part), which locks their crew out of that room and lets you see inside; pulse it to knock the system out. Mind control: turn an enemy crew member you can see to your side for a while. The enemy uses both
+
+Not yet: most augment effects, clone bay, backup battery and artillery, weapons, repair and combat skills, music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

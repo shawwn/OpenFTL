@@ -183,3 +183,5 @@ ul.help li { margin: 6px 0; }
 #preview { width: 100%; height: auto; aspect-ratio: 12 / 5; background: #070a14; border-radius: 12px; border: 1px solid var(--line); }
 #preview-info { font-size: 12px; margin: 6px 0 0; }
 .toggle.setup { padding: 8px 0; color: var(--dim); white-space: normal; }
+#hack.ready, #pulse.ready, #mind.ready { background: #9dff6b; color: #0c2200; border: 0; }
+#hack.on, #mind.on { background: var(--gold); color: #221a00; border: 0; }

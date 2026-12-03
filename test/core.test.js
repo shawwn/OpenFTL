@@ -595,3 +595,41 @@ test('species: health, speed, repair and fire immunity', async () => {
   tick(world, 1);
   assert.equal(rock.hp, 150);
 });
+
+test('hacking: drone attaches, locks the room, pulse knocks the system out, power returns', async () => {
+  const { p, e, world } = await setup(91);
+  const H = await import('../src/hacking.js');
+  p.systems.set('hacking', { name: 'hacking', level: 2, power: 2, damage: 0, ion: 0, ionT: 0, repairT: 0, room: -1, img: '' });
+  e.drones = [];
+  const parts = p.droneParts;
+  assert.ok(H.launchHack(p, e, 'shields'));
+  assert.equal(p.droneParts, parts - 1);
+  tick(world, 1.6);
+  assert.ok(p.hack.attached);
+  assert.equal(e.interior.lockRoom, e.systems.get('shields').room);
+  const before = e.systems.get('shields').power;
+  assert.ok(before > 0);
+  assert.ok(H.pulse(p));
+  tick(world, 0.5);
+  assert.equal(e.shieldLayers, 0, 'shields drop while pulsed');
+  tick(world, 7);
+  assert.ok(!e.systems.get('shields').hacked);
+  assert.equal(e.systems.get('shields').power, before, 'power restored after the pulse');
+  assert.ok(p.hack.cd > 10, 'then the 20 second cooldown');
+});
+
+test('mind control flips a crew member for a while; slugs are immune', async () => {
+  const { p, e, world } = await setup(92);
+  const H = await import('../src/hacking.js');
+  const { addCrew } = await import('../src/interior.js');
+  p.systems.set('mind', { name: 'mind', level: 1, power: 1, damage: 0, ion: 0, ionT: 0, repairT: 0, room: -1, img: '' });
+  const victim = e.interior.crew[0];
+  assert.ok(H.mindControl(world, p, victim));
+  assert.equal(victim.team, 'player');
+  assert.ok(teamCrew(world, 'enemy').includes(victim), 'still counts for its own side');
+  const slug = addCrew(e.interior, 'slug', e.layout.rooms[0].id, 'S', 'enemy');
+  p.mindCd = 0;
+  assert.ok(!H.mindControl(world, p, slug));
+  tick(world, 15);
+  assert.equal(victim.team, 'enemy');
+});

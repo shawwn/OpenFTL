@@ -3,6 +3,7 @@
 
 import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall, cloak, cloakReady, setDronePower } from './combat.js';
 import { orderMove, crewRoom, roomHasTrouble, findPath, crewIn } from './interior.js';
+import { launchHack, pulse, pulseReady, mindReady, mindControl, hackSystem } from './hacking.js';
 
 /** @typedef {import('./combat.js').World} World */
 /** @typedef {import('./combat.js').Ship} Ship */
@@ -24,6 +25,16 @@ export function enemyAI(world, ship, dt) {
   boarderAI(foe, ship.side);
   boardingAI(world, ship, foe);
   if (foe.dead) return;
+  // Hack the foe's shields (or weapons), and pulse whenever possible.
+  if (hackSystem(ship) && !ship.hack) launchHack(ship, foe, foe.systems.has('shields') ? 'shields' : 'weapons');
+  if (pulseReady(ship)) pulse(ship);
+  // Mind control someone in the foe's weapons or shields room, or a boarder.
+  if (mindReady(ship)) {
+    const boarder = ship.interior.crew.find((c) => c.team !== ship.side && c.cls !== 'slug' && !c.mindT);
+    const rooms = ['weapons', 'shields'].map((n) => foe.systems.get(n)?.room);
+    const target = boarder ?? foe.interior.crew.find((c) => c.team === foe.side && c.cls !== 'slug' && !c.mindT && rooms.includes(crewRoom(foe.interior, c)));
+    if (target) mindControl(world, ship, target);
+  }
   const rooms = foe.layout.rooms;
   if (!rooms.length) return;
   ship.weapons.forEach((w, i) => {

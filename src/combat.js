@@ -16,6 +16,7 @@ import {
 } from './interior.js';
 import { makeDrone, dronePower, powerDrone, unpowerDrone, stepDrones } from './drones.js';
 import { crewName } from './names.js';
+import { stepHacking, isPulsed, lockedRoom, HACK } from './hacking.js';
 
 // Values marked "game" match published descriptions of the original game's
 // rules (see docs/mechanics.md). The rest are this engine's estimates.
@@ -73,7 +74,8 @@ export const SUBSYSTEMS = new Set(['pilot', 'sensors', 'doors', 'battery']);
 const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clonebay', 'drones', 'cloaking', 'teleporter', 'hacking', 'mind', 'artillery'];
 
 /**
- * @typedef {{name: string, level: number, power: number, damage: number, ion: number, ionT: number, repairT: number, room: number, img: string}} Sys
+ * @typedef {{name: string, level: number, power: number, damage: number, ion: number, ionT: number, repairT: number, room: number, img: string,
+ *   hacked?: boolean, prePower?: number, preWeapons?: boolean[]}} Sys
  * @typedef {{bp: WeaponBP, powered: boolean, charge: number, target: number | null, fireT: number, boosts?: number, level?: number}} Weapon
  * @typedef {{
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
@@ -81,6 +83,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
  *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
  *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number, augs: string[],
+ *   hack: import('./hacking.js').HackState | null, mindCd: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number,
@@ -157,7 +160,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, augs: bp.augs.filter((a) => data.augs.has(a)).slice(0, 3), aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, augs: bp.augs.filter((a) => data.augs.has(a)).slice(0, 3), hack: null, mindCd: 0, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -166,6 +169,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
 
 /** Bars a system can hold right now. @param {Sys} s */
 export function capacity(s) {
+  if (s.hacked) return 0;
   return Math.max(0, s.level - s.damage - s.ion);
 }
 
@@ -421,7 +425,8 @@ export function other(world, ship) {
 
 /** Living crew of one team, wherever they are. @param {World} world @param {'player' | 'enemy'} team */
 export function teamCrew(world, team) {
-  return world.ships.flatMap((s) => s.interior.crew.filter((c) => c.team === team));
+  // Mind-controlled crew still belong to their own side for winning and losing.
+  return world.ships.flatMap((s) => s.interior.crew.filter((c) => (c.origTeam ?? c.team) === team));
 }
 
 /** @param {Ship} ship */
@@ -683,8 +688,27 @@ export function step(world, dt, ai) {
       && ship.interior.crew.some((c) => ship.interior.tiles[c.tile].room === pilotSys.room)) {
       const es = mannedSkill(ship, 'engines', 'engines');
       const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (es >= 0 ? 1 + RULES.ftlManned[es] : 1) * (1 + augBonus(ship, 'ftlRate'));
-      ship.ftl = Math.min(1, ship.ftl + (dt * rate) / RULES.ftlBaseSec);
+      // game: with no enemy ship around (only hazards or boarders) the base charge time is 23 s.
+      const base = other(world, ship) ? RULES.ftlBaseSec : 23;
+      ship.ftl = Math.min(1, ship.ftl + (dt * rate) / base);
     }
+    // Hacking pulses knock systems out; power comes back when the pulse ends.
+    for (const sys of ship.systems.values()) {
+      const now = isPulsed(world, ship, sys.name);
+      if (now && !sys.hacked) {
+        sys.prePower = sys.power;
+        sys.preWeapons = sys.name === 'weapons' ? ship.weapons.map((w) => w.powered) : undefined;
+        sys.hacked = true;
+        clampPower(ship);
+      } else if (!now && sys.hacked) {
+        sys.hacked = false;
+        if (sys.name === 'weapons' && sys.preWeapons) sys.preWeapons.forEach((on, k) => { if (on) setWeaponPower(ship, k, true); });
+        else if (!SUBSYSTEMS.has(sys.name)) setSystemPower(ship, sys.name, sys.prePower ?? 0);
+      }
+    }
+    ship.interior.lockRoom = lockedRoom(world, ship);
+    ship.interior.lockTeam = ship.side;
+    stepHacking(world, ship, dt, clampPower);
     // Ion wears off
     for (const s of ship.systems.values()) {
       if (s.ion > 0) {
@@ -727,6 +751,7 @@ export function step(world, dt, ai) {
         return true;
       },
       repairSystem: (room, amount) => {
+        if (room === ship.interior.lockRoom) amount *= HACK.lockedRepair;
         const s = systemInRoom(ship, room);
         if (!s || (s.damage <= 0 && s.repairT >= 0)) return false;
         if (s.repairT < 0) {

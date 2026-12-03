@@ -96,6 +96,9 @@ export function ingest(world, roomPoint, muzzle, center) {
       }
       particles.push({ x: c.x, y: c.y, vx: 0, vy: 0, life: 0.5, max: 0.5, size: 260 * s + 60, color: '255,250,230', kind: 'flash' });
       shake = Math.min(24, shake + 14);
+    } else if (e.type === 'hacked') {
+      const p = roomPoint(ship, e.room ?? 0);
+      floaters.push({ x: p.x, y: p.y - 14, text: 'HACKED', color: '#9dff6b', life: 1.4 });
     } else if (e.type === 'flare') {
       flash = Math.min(0.6, flash + 0.35);
       shake = Math.min(18, shake + 6);

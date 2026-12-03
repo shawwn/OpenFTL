@@ -101,3 +101,15 @@ Crew species (by crew blueprint name):
 Running out of fuel (this engine's own design): you can send a distress signal; the fleet advances one step,
 and then a trader may sell or give you fuel, a hostile ship may answer, or nobody comes. You can keep trying
 until the fleet catches you, or give up.
+
+Hacking and mind control:
+
+* game: a hacking pulse lasts 4, 7 or 10 seconds by hacking power, followed by a 20 second cooldown.
+* game: while the drone is attached, the hacked ship's crew are locked out of that room and its interior is visible.
+* game: a pulsed medbay damages crew instead of healing; a pulsed teleporter pulls that ship's boarders home;
+  pulsed shields and weapons lose their layers and charge.
+* game: Slugs are immune to mind control, and mind control needs sight of the target.
+* game: with no enemy ship around (only hazards or boarders), the FTL drive's base charge time is 23 seconds.
+* Estimates: launching a hacking drone uses a drone part; drone travel time (1.5 s); a defense drone shoots it
+  down half the time; repair speed on the locked system is halved; mind control lasts 14 / 20 / 28 seconds with
+  a 20 second recharge; hacked medbay damage rate. Mind control's health and combat bonuses are not modeled.

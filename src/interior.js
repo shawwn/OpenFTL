@@ -64,10 +64,12 @@ export function species(cls) {
  *   id: number, cls: string, name: string, hp: number, maxHp: number, tile: number,
  *   x: number, y: number, path: number[], home: number, busy: string,
  *   xp: {pilot: number, engines: number, shields: number}, team: 'player' | 'enemy',
+ *   mindT?: number, origTeam?: 'player' | 'enemy', mindBy?: 'player' | 'enemy',
  * }} CrewMember
  * @typedef {{tiles: Tile[], byKey: Map<string, number>, roomTiles: Map<number, number[]>,
  *   o2: Map<number, number>, fires: Map<number, number>, breaches: Map<number, number>,
- *   fireT: Map<number, number>, doors: DoorState[], crew: CrewMember[], nextCrewId: number}} Interior
+ *   fireT: Map<number, number>, doors: DoorState[], crew: CrewMember[], nextCrewId: number,
+ *   lockRoom?: number, lockTeam?: 'player' | 'enemy'}} Interior
  */
 
 /** @typedef {import('./combat.js').Ship} Ship */
@@ -184,6 +186,8 @@ function freeTile(it, room, who) {
 /** Order a crew member to a room. Returns false if the room is full or unreachable. @param {Interior} it @param {CrewMember} c @param {number} room */
 export function orderMove(it, c, room) {
   if (it.tiles[destTile(c)].room === room) return true;
+  // A hacking drone locks the ship's own crew out of its room.
+  if (room === it.lockRoom && c.team === it.lockTeam) return false;
   const goal = freeTile(it, room, c);
   if (goal === null) return false;
   const start = c.path.length ? c.path[0] : c.tile;

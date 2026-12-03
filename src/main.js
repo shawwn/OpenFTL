@@ -14,6 +14,7 @@ import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
 import { Sounds } from './audio.js';
 import { stepFx, resetFx } from './fx.js';
+import { launchHack, pulse, pulseReady, hackSystem, mindReady, mindControl, HACK } from './hacking.js';
 import { startCampaign, showRun } from './campaign-ui.js';
 import { savedRunInfo, loadRun, clearRun } from './save.js';
 
@@ -54,6 +55,9 @@ let selected = null;
 let selectedCrew = null;
 /** True while choosing where to send crew with the teleporter. */
 let beaming = false;
+/** Choosing a system to hack, or a crew member to mind control. */
+let hackPick = false;
+let mindPick = false;
 
 /** Player crew wherever they are, with the ship they are on. */
 function myCrew() {
@@ -241,7 +245,11 @@ async function startRun(resume = false) {
       return new Promise((resolve) => {
         fightDone = (r) => {
           if (world) {
-            for (const s of world.ships) s.reactorLoss = 0;
+            for (const s of world.ships) { s.reactorLoss = 0; s.hack = null; s.mindCd = 0; }
+            for (const s of world.ships) for (const c of s.interior.crew) {
+              if (c.mindT) { c.team = /** @type {any} */ (c.origTeam ?? c.team); c.mindT = 0; c.origTeam = undefined; c.mindBy = undefined; }
+            }
+            for (const sys of player.systems.values()) sys.hacked = false;
             gatherCrew(world);
             player.interior.crew = player.interior.crew.filter((c) => c.team === 'player');
           }
@@ -356,6 +364,8 @@ function beginWorld(player, enemy, rng) {
   selected = null;
   selectedCrew = null;
   beaming = false;
+  hackPick = false;
+  mindPick = false;
   aimingAll = false;
   ended = false;
   resetFx();
@@ -640,6 +650,26 @@ function updatePanel() {
     cb.classList.toggle('ready', cloakReady(player));
     cb.textContent = player.cloakT > 0 ? `Cloaked ${player.cloakT.toFixed(1)}s` : cloakReady(player) ? 'Cloak' : player.cloakCd > 0 ? `Cloak ${Math.ceil(player.cloakCd)}s` : 'Cloak off';
   }
+  const hk = player.systems.get('hacking');
+  $('hackbox').hidden = !hk || !world.ships[1];
+  if (hk && world.ships[1]) {
+    const h = player.hack;
+    $('hack').hidden = !!h;
+    $('hack').classList.toggle('ready', !h && !!hackSystem(player));
+    $('hack').classList.toggle('on', hackPick);
+    $('pulse').hidden = !h;
+    if (h) {
+      $('pulse').classList.toggle('ready', pulseReady(player));
+      $('pulse').textContent = !h.attached ? 'Drone flying' : h.pulseT > 0 ? `Hacking ${h.pulseT.toFixed(1)}s` : h.cd > 0 ? `Pulse ${Math.ceil(h.cd)}s` : 'Pulse';
+    }
+  }
+  const mc = player.systems.get('mind');
+  $('mindbox').hidden = !mc;
+  if (mc) {
+    $('mind').classList.toggle('ready', mindReady(player));
+    $('mind').classList.toggle('on', mindPick);
+    $('mind').textContent = mindReady(player) ? 'Mind control' : `Mind ${Math.ceil(player.mindCd)}s`;
+  }
   const jb = $('jump');
   if (!jb.hidden) {
     jb.classList.toggle('ready', player.ftl >= 1);
@@ -717,6 +747,31 @@ canvas.addEventListener('pointerdown', (ev) => {
     flash(n ? `${n} weapons aimed` : 'No weapons ready to aim');
     return;
   }
+  if (hackPick && enemy) {
+    hackPick = false;
+    const room = roomAt(enemy, ev.clientX, ev.clientY);
+    const sys = room ? [...enemy.systems.values()].find((x) => x.room === room.id) : undefined;
+    if (!sys) { flash('Pick a room with a system'); return; }
+    if (launchHack(player, enemy, sys.name)) flash(`Hacking drone away: ${sys.name}`);
+    else flash(player.droneParts <= 0 ? 'No drone parts left' : 'Hacking is not ready');
+    return;
+  }
+  if (mindPick) {
+    mindPick = false;
+    for (const ship of world.ships) {
+      if (!ship.view) continue;
+      const p = toLocal(ship, ev.clientX, ev.clientY);
+      const target = crewNear({ ...ship.interior, crew: ship.interior.crew.filter((m) => m.team !== 'player') }, p.x, p.y, Math.max(TILE * 0.6, 24 / ship.view.s));
+      if (!target) continue;
+      const visible = ship === player || sensorLevel(world, player) >= 2
+        || ship.interior.crew.some((m) => m.team === 'player' && crewRoom(ship.interior, m) === crewRoom(ship.interior, target));
+      if (!visible) { flash('You need to see them first'); return; }
+      flash(mindControl(world, player, target) ? 'Mind control!' : target.cls === 'slug' ? 'That species is immune' : 'Mind control is not ready');
+      return;
+    }
+    flash('Tap an enemy crew member');
+    return;
+  }
   if (beaming && enemy) {
     const room = roomAt(enemy, ev.clientX, ev.clientY);
     beaming = false;
@@ -763,6 +818,25 @@ canvas.addEventListener('pointerdown', (ev) => {
 $('cloak').addEventListener('click', () => {
   if (!world) return;
   if (!cloak(world.ships[0])) flash('Cloak is not ready');
+});
+
+$('hack').addEventListener('click', () => {
+  if (!world?.ships[1]) return;
+  if (world.ships[0].hack) { flash('Hacking drone already out'); return; }
+  hackPick = !hackPick;
+  mindPick = false;
+  if (hackPick) flash('Tap an enemy system room to hack');
+});
+$('pulse').addEventListener('click', () => {
+  if (!world) return;
+  if (!pulse(world.ships[0])) flash('Hacking pulse is not ready');
+});
+$('mind').addEventListener('click', () => {
+  if (!world) return;
+  if (!mindReady(world.ships[0])) { flash('Mind control is charging'); return; }
+  mindPick = !mindPick;
+  hackPick = false;
+  if (mindPick) flash('Tap an enemy crew member you can see');
 });
 
 $('aim-all').addEventListener('click', () => {
@@ -897,7 +971,7 @@ function frame(/** @type {number} */ now) {
     targets.set(w.target, [...(targets.get(w.target) ?? []), i]);
   });
   stepFx(paused ? 0 : elapsed * settings.speed);
-  render(ctx, world, view, { targeting: selected !== null || beaming || aimingAll, targets, selectedCrew, sensors: sensorLevel(world, world.ships[0]) });
+  render(ctx, world, view, { targeting: selected !== null || beaming || aimingAll || hackPick, targets, selectedCrew, sensors: sensorLevel(world, world.ships[0]) });
   panelT -= elapsed;
   if (panelT <= 0) {
     panelT = 0.1;
