@@ -61,7 +61,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Hacking: launch a hacking drone at an enemy system (uses a drone part), which locks their crew out of that room and lets you see inside; pulse it to knock the system out. Mind control: turn an enemy crew member you can see to your side for a while. The enemy uses both
 
-Not yet: most augment effects, clone bay, backup battery and artillery, weapons, repair and combat skills, music.
+* Zoltan crew power one bar of the system in their room; Lanius drain oxygen and need none; a clone bay brings dead crew back; a backup battery adds power for a while (Battery button)
+
+Not yet: most augment effects, artillery, weapons, repair and combat skills, music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

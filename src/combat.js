@@ -12,7 +12,7 @@ import { TILE } from './data.js';
 
 import {
   buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR, skillLevel,
-  transferCrew,
+  transferCrew, zoltansIn,
 } from './interior.js';
 import { makeDrone, dronePower, powerDrone, unpowerDrone, stepDrones } from './drones.js';
 import { crewName } from './names.js';
@@ -43,6 +43,11 @@ export const RULES = {
   cloakSec: [0, 5, 10, 15],  // game: 5 s at level 1; levels 2 and 3 are estimates
   cloakCooldownSec: 20,      // estimate: recharge time after a cloak ends
   cloakFirePenalty: 0.25,    // estimate: share of the full duration lost per volley fired while cloaked
+  batterySec: 30,            // game: backup battery runs for 30 seconds
+  batteryCooldownSec: 20,    // game: then recharges for 20 seconds
+  batteryBars: [0, 2, 4],    // game: 2 bars, or 4 when upgraded
+  cloneSec: [0, 12, 9, 7],   // estimate: clone time by clone bay level
+  cloneXpKept: 0.8,          // estimate: share of experience a clone keeps
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -83,7 +88,8 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
  *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
  *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number, augs: string[],
- *   hack: import('./hacking.js').HackState | null, mindCd: number,
+ *   hack: import('./hacking.js').HackState | null, mindCd: number, batteryT: number, batteryCd: number,
+ *   clones: {c: import('./interior.js').CrewMember, t: number}[],
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number,
@@ -160,7 +166,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, augs: bp.augs.filter((a) => data.augs.has(a)).slice(0, 3), hack: null, mindCd: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, augs: bp.augs.filter((a) => data.augs.has(a)).slice(0, 3), hack: null, mindCd: 0, batteryT: 0, batteryCd: 0, clones: [], aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -178,9 +184,31 @@ export function usedPower(ship) {
   let n = 0;
   for (const s of ship.systems.values()) {
     if (SUBSYSTEMS.has(s.name)) continue;
-    n += s.name === 'weapons' ? weaponPower(ship) : s.name === 'drones' ? dronePower(ship) : s.power;
+    const p = s.name === 'weapons' ? weaponPower(ship) : s.name === 'drones' ? dronePower(ship) : s.power;
+    // game: each Zoltan in a system's room supplies one of its bars, outside the reactor.
+    n += Math.max(0, p - zoltansIn(ship.interior, s.room, ship.side));
   }
   return n;
+}
+
+/** Reactor bars available, including an active backup battery. @param {Ship} ship */
+function reactorBars(ship) {
+  const bat = ship.systems.get('battery');
+  const extra = ship.batteryT > 0 && bat ? RULES.batteryBars[Math.min(bat.level, RULES.batteryBars.length - 1)] ?? 2 : 0;
+  return ship.reactor - (ship.reactorLoss ?? 0) + extra;
+}
+
+/** @param {Ship} ship */
+export function batteryReady(ship) {
+  const b = ship.systems.get('battery');
+  return !!b && capacity(b) > 0 && ship.batteryT <= 0 && ship.batteryCd <= 0;
+}
+
+/** Switch on the backup battery. @param {Ship} ship */
+export function startBattery(ship) {
+  if (!batteryReady(ship)) return false;
+  ship.batteryT = RULES.batterySec;
+  return true;
 }
 
 /** @param {Ship} ship */
@@ -190,7 +218,7 @@ export function weaponPower(ship) {
 
 /** @param {Ship} ship */
 export function freePower(ship) {
-  return ship.reactor - (ship.reactorLoss ?? 0) - usedPower(ship);
+  return reactorBars(ship) - usedPower(ship);
 }
 
 /** Absolute setter: ask for a power level, get the closest allowed. @param {Ship} ship @param {string} name @param {number} want */
@@ -692,6 +720,26 @@ export function step(world, dt, ai) {
       const base = other(world, ship) ? RULES.ftlBaseSec : 23;
       ship.ftl = Math.min(1, ship.ftl + (dt * rate) / base);
     }
+    // Backup battery
+    if (ship.batteryT > 0) {
+      ship.batteryT -= dt;
+      if (ship.batteryT <= 0) { ship.batteryT = 0; ship.batteryCd = RULES.batteryCooldownSec; }
+    } else if (ship.batteryCd > 0) ship.batteryCd = Math.max(0, ship.batteryCd - dt);
+    // Power that is no longer there (battery ran out, a Zoltan walked away) comes off systems.
+    if (freePower(ship) < 0) clampReactor(ship);
+    // Clone bay
+    const cb = ship.systems.get('clonebay');
+    if (ship.clones.length && cb && cb.power > 0 && capacity(cb) > 0) {
+      for (const q of ship.clones) q.t -= dt;
+      for (const q of ship.clones.filter((x) => x.t <= 0)) {
+        const back = addCrew(ship.interior, q.c.cls, cb.room, q.c.name, ship.side);
+        if (back) {
+          back.xp = { pilot: q.c.xp.pilot * RULES.cloneXpKept, engines: q.c.xp.engines * RULES.cloneXpKept, shields: q.c.xp.shields * RULES.cloneXpKept };
+          world.events.push({ type: 'cloned', ship, room: cb.room, t: world.time });
+        }
+      }
+      ship.clones = ship.clones.filter((x) => x.t > 0);
+    }
     // Hacking pulses knock systems out; power comes back when the pulse ends.
     for (const sys of ship.systems.values()) {
       const now = isPulsed(world, ship, sys.name);
@@ -722,7 +770,7 @@ export function step(world, dt, ai) {
     // Crew, oxygen, doors, fire, breaches
     const o2 = ship.systems.get('oxygen');
     const med = ship.systems.get('medbay');
-    stepInterior(ship, dt, world.rng, {
+    const died = stepInterior(ship, dt, world.rng, {
       o2Power: o2 && capacity(o2) > 0 ? o2.power : 0,
       medbayPower: med ? med.power : 0,
       medbayRoom: med ? med.room : -1,
@@ -768,7 +816,17 @@ export function step(world, dt, ai) {
       },
     });
     if (ship.dead) continue;
-    if (!teamCrew(world, ship.side).length) {
+    // The dead are cloned by their own ship's clone bay, if it has one.
+    for (const c of died) {
+      const owner = world.ships.find((x) => x.side === (c.origTeam ?? c.team));
+      const bay = owner?.systems.get('clonebay');
+      if (owner && !owner.dead && bay && c.cls !== 'drone') {
+        c.team = /** @type {any} */ (c.origTeam ?? c.team);
+        c.mindT = 0; c.origTeam = undefined; c.mindBy = undefined;
+        owner.clones.push({ c, t: RULES.cloneSec[Math.min(bay.level, RULES.cloneSec.length - 1)] || 12 });
+      }
+    }
+    if (!teamCrew(world, ship.side).length && !ship.clones.length) {
       ship.dead = true;
       ship.lostBy = 'crew';
       world.events.push({ type: 'crewlost', ship, t: world.time });

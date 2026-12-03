@@ -1,7 +1,7 @@
 // @ts-check
 // Enemy captain. Uses the same commands a player would.
 
-import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall, cloak, cloakReady, setDronePower } from './combat.js';
+import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall, cloak, cloakReady, setDronePower, batteryReady, startBattery } from './combat.js';
 import { orderMove, crewRoom, roomHasTrouble, findPath, crewIn } from './interior.js';
 import { launchHack, pulse, pulseReady, mindReady, mindControl, hackSystem } from './hacking.js';
 
@@ -16,6 +16,7 @@ export function enemyAI(world, ship, dt) {
   if (ship.aiT > 0) return;
   ship.aiT = RULES.enemyThinkSec;
   ship.autofire = true;
+  if (batteryReady(ship)) startBattery(ship);
   autoPower(ship);
   // Launch drones when there is power for them.
   ship.drones.forEach((d, i) => { if (!d.powered) setDronePower(ship, i, true); });

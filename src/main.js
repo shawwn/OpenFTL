@@ -5,6 +5,7 @@ import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
   gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower, fullCharge, weaponStats, fireEarly, storedCharges,
+  batteryReady, startBattery,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -250,6 +251,14 @@ async function startRun(resume = false) {
               if (c.mindT) { c.team = /** @type {any} */ (c.origTeam ?? c.team); c.mindT = 0; c.origTeam = undefined; c.mindBy = undefined; }
             }
             for (const sys of player.systems.values()) sys.hacked = false;
+            // Anyone still waiting in the clone bay comes out after the fight.
+            for (const q of player.clones) {
+              const cbRoom = player.systems.get('clonebay')?.room ?? player.layout.rooms[0]?.id ?? 0;
+              const back = addCrew(player.interior, q.c.cls, cbRoom, q.c.name, 'player');
+              if (back) back.xp = q.c.xp;
+            }
+            player.clones = [];
+            player.batteryT = 0; player.batteryCd = 0;
             gatherCrew(world);
             player.interior.crew = player.interior.crew.filter((c) => c.team === 'player');
           }
@@ -634,6 +643,9 @@ function updatePanel() {
     /** @type {HTMLElement} */ (chip.querySelector('.m')).textContent = where + stars;
   }
   if (selectedCrew !== null && !alive.has(String(selectedCrew))) selectedCrew = null;
+  const cl = player.clones.length;
+  $('cloning').hidden = !cl;
+  if (cl) $('cloning').textContent = `Cloning ${cl}: ${Math.ceil(Math.min(...player.clones.map((q) => q.t)))}s`;
   const tele = player.systems.get('teleporter');
   const tb = $('tele');
   tb.hidden = !tele || !world.ships[1];
@@ -642,6 +654,12 @@ function updatePanel() {
     $('beam').textContent = beaming ? 'Pick a room' : ready ? 'Send crew' : `Teleporter ${Math.floor(player.teleT * 100)}%`;
     $('beam').classList.toggle('ready', ready);
     $('recall').hidden = !myCrew().some((m) => m.ship !== player);
+  }
+  const bb = $('battery');
+  bb.hidden = !player.systems.get('battery');
+  if (!bb.hidden) {
+    bb.classList.toggle('ready', batteryReady(player));
+    bb.textContent = player.batteryT > 0 ? `Battery ${Math.ceil(player.batteryT)}s` : batteryReady(player) ? 'Battery' : `Battery ${Math.ceil(player.batteryCd)}s`;
   }
   const cb = $('cloak');
   const cs = player.systems.get('cloaking');
@@ -813,6 +831,12 @@ canvas.addEventListener('pointerdown', (ev) => {
     }
   }
   selectedCrew = null;
+});
+
+$('battery').addEventListener('click', () => {
+  if (!world) return;
+  if (startBattery(world.ships[0])) flash('Backup battery on: extra power for 30 seconds');
+  else flash('Battery is recharging');
 });
 
 $('cloak').addEventListener('click', () => {

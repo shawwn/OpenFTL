@@ -633,3 +633,38 @@ test('mind control flips a crew member for a while; slugs are immune', async () 
   tick(world, 15);
   assert.equal(victim.team, 'enemy');
 });
+
+test('Zoltan crew power their room, batteries add bars, clone bays bring crew back, Lanius need no air', async () => {
+  const { p, e, world } = await setup(101);
+  const C = await import('../src/combat.js');
+  const { addCrew } = await import('../src/interior.js');
+  const shields = p.systems.get('shields');
+  const used = C.usedPower(p);
+  addCrew(p.interior, 'energy', shields.room, 'Z', 'player');
+  tick(world, 0.1);
+  assert.equal(C.usedPower(p), used - 1, 'a Zoltan supplies one shield bar');
+  // Battery
+  p.systems.set('battery', { name: 'battery', level: 1, power: 0, damage: 0, ion: 0, ionT: 0, repairT: 0, room: -1, img: '' });
+  const free = C.freePower(p);
+  assert.ok(C.startBattery(p));
+  assert.equal(C.freePower(p), free + 2);
+  tick(world, 31);
+  assert.equal(p.batteryT, 0);
+  assert.ok(p.batteryCd > 15);
+  // Clone bay
+  p.systems.set('clonebay', { name: 'clonebay', level: 1, power: 1, damage: 0, ion: 0, ionT: 0, repairT: 0, room: p.systems.get('medbay').room, img: '' });
+  const victim = p.interior.crew.find((c) => c.cls === 'human');
+  victim.xp.pilot = 10;
+  victim.hp = 0;
+  tick(world, 0.1);
+  assert.equal(p.clones.length, 1);
+  tick(world, 12.5);
+  const back = p.interior.crew.find((c) => c.name === victim.name);
+  assert.ok(back, 'cloned');
+  assert.equal(back.xp.pilot, 8);
+  // Lanius do not suffocate
+  const l = addCrew(e.interior, 'anaerobic', e.layout.rooms[0].id, 'L', 'enemy');
+  e.interior.o2.set(e.layout.rooms[0].id, 0);
+  tick(world, 2);
+  assert.equal(l.hp, l.maxHp);
+});

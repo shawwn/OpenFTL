@@ -113,3 +113,10 @@ Hacking and mind control:
 * Estimates: launching a hacking drone uses a drone part; drone travel time (1.5 s); a defense drone shoots it
   down half the time; repair speed on the locked system is halved; mind control lasts 14 / 20 / 28 seconds with
   a 20 second recharge; hacked medbay damage rate. Mind control's health and combat bonuses are not modeled.
+
+Power and medical:
+
+* game: each Zoltan supplies one bar to the system in its room, outside the reactor and unaffected by ion storms.
+* game: the backup battery adds 2 bars (4 when upgraded) for 30 seconds, then recharges for 20 seconds.
+* Estimates: Lanius drain 2% oxygen per second from their room and do not suffocate; clone time 12 / 9 / 7 s by
+  clone bay level; clones keep 80% of their experience; a fight is not lost while someone is waiting to be cloned.

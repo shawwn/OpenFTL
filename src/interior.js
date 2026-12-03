@@ -26,6 +26,7 @@ export const INTERIOR = {
   hitCrewDamage: 15,       // game: crew hp lost per point of hull damage in the hit room
   medbayHealPerPower: 6.5, // hp per second per medbay power bar
   doorHoldSec: 0.7,        // a door stays open this long after crew pass
+  laniusDrain: 2,          // estimate: oxygen percent per second each Lanius drains from its room
   repairSec: 6,            // crew-seconds to fix one damaged bar
   fightDps: 8,             // estimate: hand to hand damage per second, before race and skill
   sabotageSec: 9,          // estimate: crew-seconds for boarders to break one system bar
@@ -48,12 +49,12 @@ export const SPECIES = {
   mantis: { hp: 100, speed: 1.18, repair: 1 },
   rock: { hp: 150, speed: 0.51, repair: 1, fireproof: true },
   crystal: { hp: 125, speed: 0.81, repair: 1 },
-  anaerobic: { hp: 100, speed: 0.85, repair: 1 }, // Lanius
+  anaerobic: { hp: 100, speed: 0.85, repair: 1, noAir: true }, // Lanius: drain oxygen, need none
 };
 
 /** @param {string} cls */
 export function species(cls) {
-  return /** @type {{hp: number, speed: number, repair: number, fireproof?: boolean}} */ (
+  return /** @type {{hp: number, speed: number, repair: number, fireproof?: boolean, noAir?: boolean}} */ (
     /** @type {any} */ (SPECIES)[cls] ?? SPECIES.human);
 }
 
@@ -321,6 +322,7 @@ export function stepInterior(ship, dt, rng, hooks) {
   for (const r of rooms) {
     let v = it.o2.get(r) ?? 0;
     v += hooks.o2Power > 0 ? INTERIOR.o2FillPerPower * hooks.o2Power * dt : -INTERIOR.o2Decay * dt;
+    for (const c of it.crew) if (!c.path.length && species(c.cls).noAir && it.tiles[c.tile].room === r) v -= INTERIOR.laniusDrain * dt;
     for (const t of it.roomTiles.get(r) ?? []) {
       if (it.breaches.has(t)) v -= INTERIOR.o2BreachLeak * dt;
       if (it.fires.has(t)) v -= INTERIOR.o2FireUse * dt;
@@ -398,7 +400,7 @@ export function stepInterior(ship, dt, rng, hooks) {
     c.busy = '';
     const room = crewRoom(it, c);
     if (it.fires.has(c.tile) && !species(c.cls).fireproof) c.hp -= INTERIOR.fireCrewDps * dt;
-    if ((it.o2.get(room) ?? 100) < INTERIOR.suffocateBelow) c.hp -= INTERIOR.suffocateDps * dt;
+    if ((it.o2.get(room) ?? 100) < INTERIOR.suffocateBelow && !species(c.cls).noAir) c.hp -= INTERIOR.suffocateDps * dt;
     if (c.team === hooks.owner && room === hooks.medbayRoom && hooks.medbayPower > 0) {
       c.hp = Math.min(c.maxHp, c.hp + INTERIOR.medbayHealPerPower * hooks.medbayPower * dt);
     }
@@ -431,9 +433,15 @@ export function stepInterior(ship, dt, rng, hooks) {
     }
     if (hooks.repairSystem(room, (dt * species(c.cls).repair) / INTERIOR.repairSec)) c.busy = 'repair';
   }
-  const before = it.crew.length;
+  const dead = it.crew.filter((c) => c.hp <= 0);
   it.crew = it.crew.filter((c) => c.hp > 0);
-  return before - it.crew.length;
+  return dead;
+}
+
+/** Zoltan crew standing in a room, for free power. @param {Interior} it @param {number} room @param {'player' | 'enemy'} team */
+export function zoltansIn(it, room, team) {
+  if (room < 0) return 0;
+  return it.crew.filter((c) => c.cls === 'energy' && c.team === team && !c.path.length && it.tiles[c.tile].room === room).length;
 }
 
 /** Nearest crew member to a ship-space point. @param {Interior} it @param {number} x @param {number} y @param {number} radius */
