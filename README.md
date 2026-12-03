@@ -17,6 +17,8 @@ OpenFTL contains **no game content**. It plays using the data file from your own
 
 * **Systems**: `+` and `−` add or remove reactor power. Shields take power in pairs (two bars per shield layer).
 * **Weapons**: tap a weapon card, then tap a room on the enemy ship to aim. The round button powers a weapon on or off. With **Autofire** on, weapons keep firing at their target.
+* **Crew**: tap a crew member (on the ship or in the Crew tab), then tap a room to send them there. Crew fight fires, patch breaches and repair systems in the room they are in. Someone has to be at the helm for the ship to dodge; crew at stations also speed up weapons, shields and engines.
+* **Doors**: tap a door to open or close it. Purple doors are airlocks: opening one vents that room to space, which puts out fires (and suffocates anyone inside). The Crew tab has open all and close all buttons.
 * **Pause**: the button at the top, or Space on a keyboard. Keys 1 to 9 select weapons.
 
 ## Hosting
@@ -30,11 +32,13 @@ This is the first playable slice: one ship against one enemy.
 * Reads both archive formats (PKG `ftl.dat`, and legacy `data.dat` with `resource.dat`)
 * Ship blueprints, layouts, hull art, room interiors, weapon art and projectile animations from your data
 * Reactor power, shields, engines and evasion, weapon charging, missiles, ion, beams, system damage and repair
-* Enemy AI, victory and defeat, and chaining fights
+* Crew that walk between rooms, man stations, repair, fight fires, patch breaches and heal in the medbay
+* Oxygen per room, doors and airlocks, fire that spreads and burns systems, hull breaches
+* Enemy AI (power, targeting, and crew damage control), victory by destroying the ship or its crew, defeat, and chaining fights
 
-Not yet: crew movement and combat, fire and breaches, oxygen, drones, sensors, the sector map, events, stores, sound and music.
+Not yet: crew boarding and hand to hand fighting, drones, sensors, the sector map, events, stores, sound and music.
 
-Combat numbers (shield recharge time, evasion per engine bar, repair speed and so on) are in `RULES` in `src/combat.js`. They are approximations to tune, not values taken from the game.
+Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 
 ## Development
 
@@ -49,6 +53,7 @@ Source layout:
 | `src/xml.js` | Lenient XML reader (the game's XML is not always well formed) |
 | `src/data.js` | Blueprints, layouts, animations, text and images |
 | `src/combat.js` | Combat simulation |
+| `src/interior.js` | Crew, doors, oxygen, fire and breaches |
 | `src/ai.js` | Enemy captain |
 | `src/render.js` | Canvas drawing |
 | `src/main.js` | Setup screen, controls and game loop |

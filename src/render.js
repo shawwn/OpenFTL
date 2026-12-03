@@ -4,6 +4,7 @@
 
 import { TILE } from './data.js';
 import { RULES, systemInRoom, maxShieldLayers, capacity } from './combat.js';
+import { doorOpen, isAirlock, tileCenter } from './interior.js';
 
 /** @typedef {import('./combat.js').Ship} Ship */
 /** @typedef {import('./combat.js').World} World */
@@ -50,7 +51,7 @@ export async function loadShipArt(data, ship) {
     const pimg = psheet ? await data.image(psheet.path) : null;
     art.weapons.push({ anim: wa, sheet, img, proj: pa && psheet && pimg ? { anim: pa, sheet: psheet, img: pimg } : null });
   }
-  for (const c of ship.crew) {
+  for (const c of ship.interior.crew) {
     if (!art.crew.has(c.cls)) art.crew.set(c.cls, await data.image(data.findPath([`img/people/${c.cls}_base.png`])));
   }
   ship.art = art;
@@ -96,6 +97,12 @@ export function fitView(ship, region) {
 export function toScreen(ship, x, y) {
   const v = ship.view;
   return { x: v.ox + x * v.s, y: v.oy + y * v.s };
+}
+
+/** Screen point to ship pixels. @param {Ship} ship @param {number} sx @param {number} sy */
+export function toLocal(ship, sx, sy) {
+  const v = ship.view;
+  return { x: (sx - v.ox) / v.s, y: (sy - v.oy) / v.s };
 }
 
 /** Room under a screen point. @param {Ship} ship @param {number} sx @param {number} sy */
@@ -184,12 +191,13 @@ function drawBackdrop(ctx, w, h, t) {
 
 /**
  * @param {CanvasRenderingContext2D} ctx @param {Ship} ship @param {number} t
- * @param {{targeting: boolean, targets: Map<number, number[]>}} ui
+ * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null}} ui
  */
 function drawShip(ctx, ship, t, ui) {
+  const it = ship.interior;
   const v = ship.view;
   ctx.save();
-  if (ship.dead) {
+  if (ship.dead && ship.lostBy === 'hull') {
     ctx.globalAlpha = Math.max(0, 1 - ship.deadT / 1.5);
     const jitter = Math.max(0, 1.5 - ship.deadT) * 4;
     ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
@@ -220,6 +228,11 @@ function drawShip(ctx, ship, t, ui) {
     ctx.fillRect(x, y, w, h);
     const interior = art?.interiors.get(r.id);
     if (interior) ctx.drawImage(interior, x, y, w, h);
+    const o2 = it.o2.get(r.id) ?? 100;
+    if (o2 < 50) {
+      ctx.fillStyle = `rgba(255,70,110,${(0.55 * (50 - o2)) / 50})`;
+      ctx.fillRect(x, y, w, h);
+    }
     ctx.strokeStyle = 'rgba(0,0,0,0.18)';
     ctx.lineWidth = 1;
     for (let gx = 1; gx < r.w; gx++) line(ctx, x + gx * TILE, y, x + gx * TILE, y + h);
@@ -249,28 +262,89 @@ function drawShip(ctx, ship, t, ui) {
     ctx.strokeRect(x, y, w, h);
   }
 
-  // Doors
-  ctx.fillStyle = '#e8a33d';
-  for (const d of ship.layout.doors) {
-    if (d.vertical) ctx.fillRect(d.x * TILE - 2.5, d.y * TILE + 9, 5, TILE - 18);
-    else ctx.fillRect(d.x * TILE + 9, d.y * TILE - 2.5, TILE - 18, 5);
+  // Breaches and fires
+  for (const [ti, hp] of it.breaches) {
+    const c = tileCenter(it, ti);
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.fillStyle = '#05060a';
+    ctx.beginPath();
+    const n = 9;
+    for (let k = 0; k < n; k++) {
+      const a = (k / n) * Math.PI * 2;
+      const rr = (k % 2 ? 6 : 13) * (0.5 + hp / 200);
+      ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(160,200,255,0.6)';
+    ctx.lineWidth = 1;
+    for (let k = 0; k < 3; k++) {
+      const a = t * 3 + k * 2.1, d = ((t * 40 + k * 7) % 16);
+      line(ctx, Math.cos(a) * d, Math.sin(a) * d, Math.cos(a) * (d + 4), Math.sin(a) * (d + 4));
+    }
+    ctx.restore();
+  }
+  for (const [ti, hp] of it.fires) {
+    const c = tileCenter(it, ti);
+    const k = hp / 100;
+    for (let f = 0; f < 4; f++) {
+      const ph = t * 7 + f * 1.7 + ti;
+      const fx = c.x + Math.sin(ph) * 6 + (f - 1.5) * 5;
+      const fy = c.y + 6 - ((t * 30 + f * 9) % 18);
+      ctx.fillStyle = f % 2 ? `rgba(255,200,60,${0.8 * k})` : `rgba(255,90,30,${0.85 * k})`;
+      ctx.beginPath();
+      ctx.ellipse(fx, fy, 5 * k + 2, 9 * k + 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Doors: a solid bar when shut, two stubs when open
+  for (const d of it.doors) {
+    const open = doorOpen(d);
+    const air = isAirlock(d);
+    ctx.fillStyle = air ? '#c86bff' : '#e8a33d';
+    const L = TILE - 14, half = open ? L * 0.18 : L / 2;
+    if (d.vertical) {
+      const cx = d.x * TILE, cy = (d.y + 0.5) * TILE;
+      ctx.fillRect(cx - 3, cy - L / 2, 6, half);
+      ctx.fillRect(cx - 3, cy + L / 2 - half, 6, half);
+    } else {
+      const cx = (d.x + 0.5) * TILE, cy = d.y * TILE;
+      ctx.fillRect(cx - L / 2, cy - 3, half, 6);
+      ctx.fillRect(cx + L / 2 - half, cy - 3, half, 6);
+    }
   }
 
   // Crew (first frame of each sprite sheet, or a marker)
-  const perRoom = new Map();
-  for (const c of ship.crew) {
-    const r = ship.layout.rooms.find((rm) => rm.id === c.room);
-    if (!r) continue;
-    const k = perRoom.get(r.id) ?? 0;
-    perRoom.set(r.id, k + 1);
-    const tx = (r.x + (k % r.w)) * TILE, ty = (r.y + (Math.floor(k / r.w) % r.h)) * TILE;
+  for (const c of it.crew) {
     const im = art?.crew.get(c.cls);
+    const tx = c.x - TILE / 2, ty = c.y - TILE / 2;
+    if (ui.selectedCrew === c.id) {
+      ctx.strokeStyle = '#ffd040';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 15, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (im) ctx.drawImage(im, 0, 0, TILE, TILE, tx, ty, TILE, TILE);
     else {
       ctx.fillStyle = ship.side === 'player' ? '#3cff8f' : '#ff7a3c';
       ctx.beginPath();
-      ctx.arc(tx + TILE / 2, ty + TILE / 2, 7, 0, Math.PI * 2);
+      ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
       ctx.fill();
+    }
+    if (c.hp < c.maxHp) {
+      ctx.fillStyle = '#300';
+      ctx.fillRect(tx + 6, ty + 1, TILE - 12, 4);
+      ctx.fillStyle = c.hp > 40 ? '#4cff7a' : '#ff5050';
+      ctx.fillRect(tx + 6, ty + 1, (TILE - 12) * Math.max(0, c.hp / c.maxHp), 4);
+    }
+    if (c.busy) {
+      ctx.fillStyle = c.busy === 'fire' ? '#ff9a3c' : c.busy === 'breach' ? '#9fd0ff' : '#ffe066';
+      ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(c.busy === 'fire' ? '\u2668' : '\u2692', c.x + 12, ty + 4);
     }
   }
 
@@ -430,7 +504,7 @@ function beam(ctx, ship, room, a) {
 /**
  * @param {CanvasRenderingContext2D} ctx @param {World} world
  * @param {{w: number, h: number, player: Rect, enemy: Rect}} layout
- * @param {{targeting: boolean, targets: Map<number, number[]>}} ui
+ * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null}} ui
  */
 export function render(ctx, world, layout, ui) {
   const [player, enemy] = world.ships;
@@ -442,7 +516,7 @@ export function render(ctx, world, layout, ui) {
   ctx.lineWidth = 1;
   roundRect(ctx, layout.enemy.x, layout.enemy.y, layout.enemy.w, layout.enemy.h, 12);
   ctx.stroke();
-  drawShip(ctx, player, world.time, { targeting: false, targets: new Map() });
+  drawShip(ctx, player, world.time, { targeting: false, targets: new Map(), selectedCrew: ui.selectedCrew ?? null });
   drawShip(ctx, enemy, world.time, ui);
   drawProjectiles(ctx, world);
   drawEvents(ctx, world);

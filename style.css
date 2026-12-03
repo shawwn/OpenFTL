@@ -92,3 +92,25 @@ select { display: block; width: 100%; margin-top: 4px; padding: 10px; border-rad
   padding: 6px 14px; border-radius: 16px; font-weight: 700; font-size: 13px; pointer-events: none; }
 #overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; padding: 16px; }
 #overlay-buttons button { margin-top: 8px; }
+
+#crew { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.crew { flex: 0 1 96px; min-width: 84px; border: 1px solid var(--line); border-radius: 10px; background: #0d1222; padding: 4px 7px; }
+.crew .t { font-size: 12px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.crew .m { font-size: 10px; color: var(--dim); white-space: nowrap; }
+.crew .hp { height: 4px; border-radius: 2px; background: #3a1a1a; overflow: hidden; margin: 2px 0; }
+.crew .hp > i { display: block; height: 100%; background: #4cff7a; }
+.crew.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold) inset; }
+.doorbtns { display: flex; gap: 6px; align-items: center; }
+.doorbtns button { padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #18203a; font-size: 12px; white-space: nowrap; }
+
+.tabs { display: flex; gap: 4px; margin-bottom: 2px; }
+.tabs button { flex: 1; padding: 6px 0; border-radius: 8px; border: 1px solid var(--line); background: #10162a; font-size: 13px; font-weight: 600; color: var(--dim); }
+.tabs button.on { background: #1f2a4a; color: var(--text); border-color: #4a5a88; }
+#panel .row[data-tab] { display: none; }
+#panel[data-tab="weapons"] .row[data-tab="weapons"],
+#panel[data-tab="power"] .row[data-tab="power"],
+#panel[data-tab="crew"] .row[data-tab="crew"] { display: flex; }
+@media (min-width: 900px) and (min-height: 700px) {
+  .tabs { display: none; }
+  #panel .row[data-tab] { display: flex !important; }
+}

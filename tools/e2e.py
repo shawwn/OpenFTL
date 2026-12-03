@@ -38,6 +38,17 @@ try:
             page.mouse.click(pt["x"], pt["y"])
             aimed = page.evaluate("() => window.openftl.world.ships[0].weapons[0].target")
             print(name, "aimed at room", aimed)
+            # Tap the first crew chip, then a room on our own ship.
+            page.click(".tabs button[data-tab=crew]")
+            page.click("#crew .crew >> nth=0")
+            pt2 = page.evaluate("""() => {
+              const p = window.openftl.world.ships[0], v = p.view;
+              const r = p.layout.rooms.find(r => r.id === p.systems.get('medbay').room);
+              return {x: v.ox + (r.x + r.w/2)*35*v.s, y: v.oy + (r.y + r.h/2)*35*v.s};
+            }""")
+            page.mouse.click(pt2["x"], pt2["y"])
+            moving = page.evaluate("() => window.openftl.world.ships[0].interior.crew[0].path.length")
+            print(name, "crew path length", moving)
             page.wait_for_timeout(6500)
             page.screenshot(path=f"{root}/shots/{name}-fight.png")
             st = page.evaluate("""() => { const [p,e] = window.openftl.world.ships;

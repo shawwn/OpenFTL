@@ -105,3 +105,79 @@ test('a full AI vs AI fight ends', async () => {
   assert.ok(p.dead || e.dead, `no winner after ${t}s (hulls ${p.hull} vs ${e.hull})`);
   assert.ok(RULES.flightSec > 0);
 });
+
+import {
+  findPath, orderMove, setDoor, isAirlock, igniteRoom, breachRoom, shipO2, crewRoom, INTERIOR,
+} from '../src/interior.js';
+
+const tick = (world, secs, ai) => { for (let t = 0; t < secs; t += 1 / 60) step(world, 1 / 60, ai); };
+
+test('crew walk between rooms through doors', async () => {
+  const { p, world } = await setup(2);
+  const it = p.interior;
+  assert.equal(it.crew.length, 3);
+  const c = it.crew[0];
+  const medbay = p.systems.get('medbay').room;
+  assert.ok(findPath(it, c.tile, it.roomTiles.get(medbay)[0]));
+  assert.ok(orderMove(it, c, medbay));
+  tick(world, 8);
+  assert.equal(crewRoom(it, c), medbay);
+  assert.equal(c.path.length, 0);
+});
+
+test('helm must be staffed to dodge', async () => {
+  const { p, world } = await setup(2);
+  assert.ok(evasion(p) > 0);
+  const it = p.interior;
+  const pilotRoom = p.systems.get('pilot').room;
+  for (const c of it.crew) if (crewRoom(it, c) === pilotRoom) orderMove(it, c, p.systems.get('medbay').room);
+  tick(world, 8);
+  assert.equal(evasion(p), 0);
+});
+
+test('breaches drain oxygen and crew patch them', async () => {
+  const { p, world } = await setup(4);
+  const it = p.interior;
+  const eng = p.systems.get('engines').room;
+  p.systems.get('oxygen').power = 0;
+  breachRoom(it, eng, world.rng);
+  tick(world, 3);
+  assert.ok(it.o2.get(eng) < 90, 'room lost air');
+  // A crew member is stationed in engines and should fix it.
+  tick(world, 12);
+  assert.equal([...it.breaches.keys()].length, 0);
+});
+
+test('open airlock vents a room', async () => {
+  const { p, world } = await setup(5);
+  const it = p.interior;
+  const i = it.doors.findIndex(isAirlock);
+  assert.ok(i >= 0);
+  setDoor(it, i, true);
+  tick(world, 6);
+  const room = it.tiles[it.doors[i].t1 >= 0 ? it.doors[i].t1 : it.doors[i].t2].room;
+  assert.ok(it.o2.get(room) < 10, `vented to ${it.o2.get(room)}`);
+  assert.ok(shipO2(it) < 100);
+});
+
+test('fire burns systems unless fought, and dies without air', async () => {
+  const { p, world } = await setup(6);
+  const it = p.interior;
+  const med = p.systems.get('medbay').room; // nobody stationed here
+  igniteRoom(it, med, world.rng);
+  tick(world, INTERIOR.fireSystemSec + 1);
+  assert.ok(p.systems.get('medbay').damage > 0, 'fire damaged the system');
+  it.o2.set(med, 0);
+  p.systems.get('oxygen').power = 0;
+  for (const d of it.doors) d.open = false;
+  tick(world, 4);
+  assert.equal([...it.fires.keys()].filter((t) => it.tiles[t].room === med).length, 0);
+});
+
+test('losing every crew member ends the fight', async () => {
+  const { e, world } = await setup(8);
+  for (const c of e.interior.crew) c.hp = 0;
+  tick(world, 0.1);
+  assert.ok(e.dead);
+  assert.equal(e.lostBy, 'crew');
+});

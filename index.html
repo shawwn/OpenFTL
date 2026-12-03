@@ -43,13 +43,22 @@
     <div id="hud-enemy" class="hudbox right"></div>
   </div>
   <div id="panel">
-    <div class="row">
+    <div class="tabs">
+      <button data-tab="weapons" class="on">Weapons</button>
+      <button data-tab="power">Power</button>
+      <button data-tab="crew">Crew</button>
+    </div>
+    <div class="row" data-tab="power">
       <div id="reactor"></div>
       <div id="systems"></div>
     </div>
-    <div class="row">
+    <div class="row" data-tab="weapons">
       <div id="weapons"></div>
       <label class="toggle"><input id="autofire" type="checkbox"> Autofire</label>
+    </div>
+    <div class="row" data-tab="crew">
+      <div id="crew"></div>
+      <div class="doorbtns"><button id="doors-open">Open doors</button><button id="doors-close">Close all</button></div>
     </div>
   </div>
   <div id="banner" hidden></div>

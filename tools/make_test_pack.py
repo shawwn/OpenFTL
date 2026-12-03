@@ -35,6 +35,7 @@ BLUEPRINTS = """
   <type>MISSILES</type>
   <title>Test Rocket</title><short>Rocket</short>
   <damage>2</damage><missiles>1</missiles><shots>1</shots><sp>5</sp>
+  <fireChance>5</fireChance><breachChance>5</breachChance>
   <cooldown>9</cooldown><power>1</power>
   <image>test_rocket</image>
   <weaponArt>test_gun</weaponArt>
@@ -123,10 +124,10 @@ TEXT = '<text name="test_laser_title">Pulse Pair Mk I</text>\n'
 # Player ship: a 6 x 3 tile arrangement. Rooms: id x y w h.
 TESTBED_ROOMS = [(0, 6, 1, 1, 1), (1, 4, 0, 2, 1), (2, 0, 1, 2, 1), (3, 4, 2, 2, 1),
                  (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1)]
-TESTBED_DOORS = [(2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
+TESTBED_DOORS = [(0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
 # Enemy: tall arrangement.
 RAIDER_ROOMS = [(0, 1, 0, 1, 1), (1, 0, 1, 2, 1), (2, 0, 4, 2, 1), (3, 0, 2, 2, 2), (4, 2, 2, 1, 2)]
-RAIDER_DOORS = [(1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]
+RAIDER_DOORS = [(0, 1, 1, -1, 1), (1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]
 
 
 def layout_txt(rooms, doors, ellipse):

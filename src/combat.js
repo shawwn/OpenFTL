@@ -8,11 +8,18 @@
 /** @typedef {import('./data.js').WeaponBP} WeaponBP */
 /** @typedef {import('./data.js').Layout} Layout */
 
+import {
+  buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR,
+} from './interior.js';
+
 export const RULES = {
   shieldRechargeSec: 2,      // seconds to restore one shield layer
   evasionPerEnginePower: 5,  // percent dodge per powered engine bar
   maxEvasion: 60,
-  repairSec: 6,              // seconds for crew to repair one damaged bar
+  pilotMannedNeeded: true,   // no one at the helm means no dodging
+  mannedEvasionBonus: 5,     // percent, for crew at the helm and in engines
+  mannedChargeBonus: 0.1,    // weapons charge this much faster when manned
+  mannedShieldBonus: 0.15,   // shields recharge this much faster when manned
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -29,11 +36,11 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
 /**
  * @typedef {{name: string, level: number, power: number, damage: number, ion: number, ionT: number, repairT: number, room: number, img: string}} Sys
  * @typedef {{bp: WeaponBP, powered: boolean, charge: number, target: number | null, fireT: number}} Weapon
- * @typedef {{cls: string, room: number}} Crew
  * @typedef {{
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
- *   shieldLayers: number, shieldCharge: number, crew: Crew[], dead: boolean, deadT: number,
+ *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
+ *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew',
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
@@ -77,24 +84,22 @@ export function makeShip(data, bp, layout, side, rng) {
   let missiles = bp.missiles;
   if (side === 'enemy' && !missiles && weapons.some((w) => w.bp.missiles > 0)) missiles = 8;
 
-  // Place crew in rooms with stations first, then anywhere.
-  const stationRooms = ['pilot', 'weapons', 'engines', 'shields'].map((n) => systems.get(n)?.room).filter((r) => r !== undefined && r >= 0);
-  /** @type {Crew[]} */
-  const crew = [];
-  for (const c of bp.crew) {
-    for (let k = 0; k < c.amount; k++) {
-      const room = /** @type {number} */ (stationRooms[crew.length] ?? layout.rooms[crew.length % Math.max(1, layout.rooms.length)]?.id ?? 0);
-      crew.push({ cls: c.cls, room });
-    }
-  }
-  if (!crew.length && side === 'enemy') {
-    for (const r of stationRooms.slice(0, 3)) crew.push({ cls: 'human', room: /** @type {number} */ (r) });
-  }
+  // Crew start at stations (helm first), then anywhere.
+  const interior = buildInterior(layout);
+  const stationRooms = /** @type {number[]} */ (['pilot', 'engines', 'weapons', 'shields']
+    .map((n) => systems.get(n)?.room).filter((r) => r !== undefined && r >= 0));
+  /** @type {string[]} */
+  const classes = bp.crew.flatMap((c) => Array(Math.max(0, c.amount)).fill(c.cls));
+  if (!classes.length && side === 'enemy') classes.push(...stationRooms.slice(0, 3).map(() => 'human'));
+  classes.forEach((cls, k) => {
+    const room = stationRooms[k] ?? layout.rooms[k % Math.max(1, layout.rooms.length)]?.id ?? 0;
+    addCrew(interior, cls, room, `${cls[0].toUpperCase()}${cls.slice(1)} ${k + 1}`);
+  });
 
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health, maxHull: bp.health, reactor: bp.maxPower, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, crew, dead: false, deadT: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -188,12 +193,24 @@ export function maxShieldLayers(ship) {
   return s ? Math.floor(s.power / 2) : 0;
 }
 
+/** Is someone standing at this system's station? @param {Ship} ship @param {string} name */
+export function manned(ship, name) {
+  const s = ship.systems.get(name);
+  if (!s || s.room < 0) return false;
+  return crewIn(ship.interior, s.room).length > 0;
+}
+
 /** Percent chance to dodge. @param {Ship} ship */
 export function evasion(ship) {
   const eng = ship.systems.get('engines');
   const pilot = ship.systems.get('pilot');
-  if (!eng || !pilot || capacity(pilot) <= 0 || ship.dead) return 0;
-  return Math.min(RULES.maxEvasion, eng.power * RULES.evasionPerEnginePower);
+  if (!eng || !pilot || capacity(pilot) <= 0 || ship.dead || eng.power <= 0) return 0;
+  const helm = manned(ship, 'pilot');
+  if (RULES.pilotMannedNeeded && !helm) return 0;
+  let e = eng.power * RULES.evasionPerEnginePower;
+  if (helm) e += RULES.mannedEvasionBonus;
+  if (manned(ship, 'engines')) e += RULES.mannedEvasionBonus;
+  return Math.min(RULES.maxEvasion, e);
 }
 
 /** Rooms that hold a system, by room id. @param {Ship} ship */
@@ -263,6 +280,10 @@ function resolve(world, p) {
     return;
   }
   ship.hull = Math.max(0, ship.hull - damage);
+  const it = ship.interior;
+  if (damage > 0 || w.persDamage > 0) hurtRoom(it, p.room, INTERIOR.hitCrewDamage * (damage + w.persDamage));
+  if (world.rng() < w.fireChance / 10) igniteRoom(it, p.room, world.rng);
+  if (w.type !== 'BEAM' && world.rng() < w.breachChance / 10) breachRoom(it, p.room, world.rng);
   const sys = systemInRoom(ship, p.room);
   if (sys) {
     const sd = damage > 0 || w.sysDamage > 0 ? damage + w.sysDamage : 0;
@@ -273,6 +294,7 @@ function resolve(world, p) {
   world.events.push({ ...ev, type: 'hit', amount: damage });
   if (ship.hull <= 0) {
     ship.dead = true;
+    ship.lostBy = 'hull';
     world.events.push({ ...ev, type: 'destroyed' });
   }
 }
@@ -301,14 +323,13 @@ export function step(world, dt, ai) {
     // Shields
     const maxL = maxShieldLayers(ship);
     if (ship.shieldLayers < maxL) {
-      ship.shieldCharge += dt;
+      ship.shieldCharge += dt * (manned(ship, 'shields') ? 1 + RULES.mannedShieldBonus : 1);
       if (ship.shieldCharge >= RULES.shieldRechargeSec) {
         ship.shieldCharge = 0;
         ship.shieldLayers++;
       }
     } else ship.shieldCharge = 0;
-    // Repair and ion
-    const hasCrew = ship.crew.length > 0;
+    // Ion wears off
     for (const s of ship.systems.values()) {
       if (s.ion > 0) {
         s.ionT -= dt;
@@ -317,18 +338,42 @@ export function step(world, dt, ai) {
           s.ionT = s.ion > 0 ? RULES.ionSec : 0;
         }
       }
-      if (s.damage > 0 && hasCrew) {
-        s.repairT += dt;
-        if (s.repairT >= RULES.repairSec) {
+    }
+    // Crew, oxygen, doors, fire, breaches
+    const o2 = ship.systems.get('oxygen');
+    const med = ship.systems.get('medbay');
+    stepInterior(ship, dt, world.rng, {
+      o2Power: o2 && capacity(o2) > 0 ? o2.power : 0,
+      medbayPower: med ? med.power : 0,
+      medbayRoom: med ? med.room : -1,
+      damageSystem: (room) => {
+        const s = systemInRoom(ship, room);
+        if (s && s.damage < s.level) {
+          s.damage += 1;
+          clampPower(ship);
+        }
+      },
+      repairSystem: (room, amount) => {
+        const s = systemInRoom(ship, room);
+        if (!s || s.damage <= 0) return false;
+        s.repairT += amount;
+        if (s.repairT >= 1) {
           s.repairT = 0;
           s.damage -= 1;
         }
-      } else s.repairT = 0;
+        return true;
+      },
+    });
+    if (!ship.interior.crew.length && !ship.dead) {
+      ship.dead = true;
+      ship.lostBy = 'crew';
+      world.events.push({ type: 'crewlost', ship, t: world.time });
+      continue;
     }
     // Weapons
     ship.weapons.forEach((w, i) => {
       w.fireT = Math.max(0, w.fireT - dt);
-      if (w.powered) w.charge = Math.min(w.bp.cooldown, w.charge + dt);
+      if (w.powered) w.charge = Math.min(w.bp.cooldown, w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
       else w.charge = Math.max(0, w.charge - dt * RULES.depowerDrain);
       if (weaponReady(w, ship) && w.target !== null) fire(world, ship, i);
     });
