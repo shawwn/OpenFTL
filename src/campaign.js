@@ -13,7 +13,6 @@ import { clampPower } from './combat.js';
 
 export const PRICES = {
   fuel: 3, missiles: 6, drones: 8, hullPoint: 2, // estimates
-  reactorBase: 30, reactorStep: 5,               // estimates
   systemFallback: (/** @type {number} */ level) => 15 + level * 10, // used when the data has no upgrade costs
   sellFraction: 0.5,
 };
@@ -264,9 +263,13 @@ export function upgradeSystem(run, name) {
   return true;
 }
 
+/** game: scrap cost of the next reactor bar, by the reactor level it brings you to. */
+const REACTOR_COST = [[5, 30], [10, 20], [15, 25], [20, 30], [25, 35]];
+
 /** @param {Run} run */
 export function reactorCost(run) {
-  return PRICES.reactorBase + Math.max(0, run.ship.reactor - 8) * PRICES.reactorStep;
+  const next = run.ship.reactor + 1;
+  return (REACTOR_COST.find(([upTo]) => next <= upTo) ?? REACTOR_COST[REACTOR_COST.length - 1])[1];
 }
 
 /** @param {Run} run */

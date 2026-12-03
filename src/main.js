@@ -7,7 +7,7 @@ import {
 } from './combat.js';
 import { enemyAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT } from './render.js';
-import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom } from './interior.js';
+import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom, skillLevel } from './interior.js';
 import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
@@ -447,7 +447,9 @@ function updatePanel() {
     /** @type {HTMLElement} */ (chip.querySelector('.hp > i')).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
     const sys = [...player.systems.values()].find((s) => s.room === crewRoom(player.interior, c));
     const where = c.path.length ? 'moving' : c.busy === 'fire' ? 'fighting fire' : c.busy === 'breach' ? 'patching hull' : c.busy === 'repair' ? 'repairing' : sys ? (SYSTEM_SHORT[/** @type {keyof typeof SYSTEM_SHORT} */ (sys.name)] ?? sys.name) : 'idle';
-    /** @type {HTMLElement} */ (chip.querySelector('.m')).textContent = where;
+    const ranks = (['pilot', 'engines', 'shields']).map((k) => skillLevel(c, /** @type {any} */ (k)));
+    const stars = ranks.some((r) => r > 0) ? ` \u00b7 P${ranks[0]} E${ranks[1]} S${ranks[2]}` : '';
+    /** @type {HTMLElement} */ (chip.querySelector('.m')).textContent = where + stars;
   }
   if (selectedCrew !== null && !alive.has(String(selectedCrew))) selectedCrew = null;
   const jb = $('jump');

@@ -9,7 +9,7 @@
 /** @typedef {import('./data.js').Layout} Layout */
 
 import {
-  buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR,
+  buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR, skillLevel,
 } from './interior.js';
 
 // Values marked "game" match published descriptions of the original game's
@@ -17,13 +17,13 @@ import {
 export const RULES = {
   shieldLayerSec: [2, 2, 1.72, 1.5, 1.33],     // game: time to restore layer 1, 2, 3...
   engineEvasion: [0, 5, 10, 15, 20, 25, 28, 31, 35], // game: evasion % by engine power
-  mannedEvasionBonus: 5,     // game: +5% each for manned helm and engines (untrained crew)
+  mannedEvasion: [5, 7, 10], // game: evasion from a manned helm or engines, by crew skill rank
   autopilot: [0, 0, 0.5, 0.8], // game: share of engine evasion kept with nobody at the helm, by piloting level
-  mannedShieldBonus: 0.1,    // game: untrained crew raise shield recharge rate by 10%
+  mannedShield: [0.1, 0.2, 0.3], // game: shield recharge rate bonus by crew skill rank
   mannedChargeBonus: 0.1,    // estimate: weapons charge faster when manned
   ftlBaseSec: 67.9,          // game: FTL drive charge time at engine level 1, unmanned
   ftlPerEngineLevel: 0.25,   // estimate: extra charge rate per engine power above 1
-  ftlMannedBonus: 0.1,       // game: untrained crew in engines charge the drive 10% faster
+  ftlManned: [0.1, 0.17, 0.25],  // game: FTL charge rate bonus from crew in engines, by skill rank
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -208,6 +208,24 @@ export function manned(ship, name) {
   return crewIn(ship.interior, s.room).length > 0;
 }
 
+/**
+ * Best skill rank among crew manning a system, or -1 if nobody is.
+ * @param {Ship} ship @param {string} name @param {'pilot' | 'engines' | 'shields'} skill
+ */
+export function mannedSkill(ship, name, skill) {
+  const s = ship.systems.get(name);
+  if (!s || s.room < 0) return -1;
+  const crew = crewIn(ship.interior, s.room);
+  return crew.length ? Math.max(...crew.map((c) => skillLevel(c, skill))) : -1;
+}
+
+/** Give experience to whoever mans a system. @param {Ship} ship @param {string} name @param {'pilot' | 'engines' | 'shields'} skill */
+function train(ship, name, skill) {
+  const s = ship.systems.get(name);
+  if (!s || s.room < 0) return;
+  for (const c of crewIn(ship.interior, s.room)) c.xp[skill] += 1;
+}
+
 /** Percent chance to dodge. @param {Ship} ship */
 export function evasion(ship) {
   const eng = ship.systems.get('engines');
@@ -219,8 +237,10 @@ export function evasion(ship) {
   if (!helm) base *= RULES.autopilot[Math.min(capacity(pilot), RULES.autopilot.length - 1)] ?? 0;
   if (!helm && base <= 0) return 0;
   let e = base;
-  if (helm) e += RULES.mannedEvasionBonus;
-  if (manned(ship, 'engines')) e += RULES.mannedEvasionBonus;
+  const ps = mannedSkill(ship, 'pilot', 'pilot');
+  const es = mannedSkill(ship, 'engines', 'engines');
+  if (ps >= 0) e += RULES.mannedEvasion[ps];
+  if (es >= 0) e += RULES.mannedEvasion[es];
   return Math.round(e);
 }
 
@@ -273,6 +293,8 @@ function resolve(world, p) {
   if (ship.dead) return;
   // Beams cannot be dodged.
   if (w.type !== 'BEAM' && world.rng() * 100 < evasion(ship)) {
+    train(ship, 'pilot', 'pilot');
+    train(ship, 'engines', 'engines');
     world.events.push({ ...ev, type: 'miss' });
     return;
   }
@@ -287,6 +309,7 @@ function resolve(world, p) {
   } else if (w.type !== 'BOMB' && layers > 0) {
     ship.shieldLayers -= 1;
     ship.shieldCharge = 0;
+    train(ship, 'shields', 'shields');
     if (w.ion > 0) lockIon(ship, ship.systems.get('shields'), w.ion);
     world.events.push({ ...ev, type: 'shield' });
     return;
@@ -335,7 +358,8 @@ export function step(world, dt, ai) {
     // Shields
     const maxL = maxShieldLayers(ship);
     if (ship.shieldLayers < maxL) {
-      ship.shieldCharge += dt * (manned(ship, 'shields') ? 1 + RULES.mannedShieldBonus : 1);
+      const ss = mannedSkill(ship, 'shields', 'shields');
+      ship.shieldCharge += dt * (ss >= 0 ? 1 + RULES.mannedShield[ss] : 1);
       const lt = RULES.shieldLayerSec;
       if (ship.shieldCharge >= lt[Math.min(ship.shieldLayers, lt.length - 1)]) {
         ship.shieldCharge = 0;
@@ -347,7 +371,8 @@ export function step(world, dt, ai) {
     const pilotSys = ship.systems.get('pilot');
     if (eng && eng.power > 0 && pilotSys && capacity(pilotSys) > 0 && pilotSys.room >= 0
       && ship.interior.crew.some((c) => ship.interior.tiles[c.tile].room === pilotSys.room)) {
-      const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (manned(ship, 'engines') ? 1 + RULES.ftlMannedBonus : 1);
+      const es = mannedSkill(ship, 'engines', 'engines');
+      const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (es >= 0 ? 1 + RULES.ftlManned[es] : 1);
       ship.ftl = Math.min(1, ship.ftl + (dt * rate) / RULES.ftlBaseSec);
     }
     // Ion wears off

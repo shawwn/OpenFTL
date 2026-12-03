@@ -10,22 +10,25 @@ the original game; everything else is an estimate and should be checked and tune
 Matched to published descriptions:
 
 * Evasion by engine power: 5, 10, 15, 20, 25, 28, 31, 35 percent (FTL wiki, Engines).
-* Manning the helm and manning engines each add +5% with untrained crew (+7, +10 with skill, not modeled yet).
+* Manning the helm and manning engines each add +5%, +7% or +10% evasion by crew skill rank.
+* Crew skills: piloting and engines gain 1 experience per dodged shot while manned, shields gain 1 per shot
+  blocked while manned. Ranks need 15 / 15 / 55 experience each (13 / 13 / 50 for humans).
+* Manned shields recharge 10% / 20% / 30% faster by skill rank; manned engines charge the FTL drive
+  10% / 17% / 25% faster.
+* Reactor bars cost 30 scrap up to 5, then 20 (6 to 10), 25 (11 to 15), 30 (16 to 20), 35 (21 to 25).
 * Nobody in the piloting room: no evasion at piloting level 1; 50% / 80% of engine evasion at levels 2 / 3.
 * Beams cannot be dodged.
 * Shield layer recharge: 2 s for layers 1 and 2, 1.72 s for layer 3, 1.5 s for layer 4, 1.33 s for layer 5.
-  Untrained crew manning shields raise the recharge rate by 10%.
 * Lasers and similar shots take down one shield layer each; missiles and bombs ignore shields.
 * Conventional weapons deal 15 crew damage per point of hull damage to crew in the room.
 * Fires die out below 10% oxygen. Closed doors slow fire spread by 1.75x.
-* The FTL drive takes 67.9 s to charge at engine level 1 with nobody in engines, charges only with crew in the
-  piloting room, and charges 10% faster with untrained crew manning engines. (Charge speed at higher engine
-  levels is still an estimate.)
+* The FTL drive takes 67.9 s to charge at engine level 1 with nobody in engines, and charges only with crew
+  in the piloting room. (Charge speed at higher engine levels is still an estimate.)
 
 Still estimates (to verify): oxygen fill and drain rates, breach and airlock venting rates,
 medbay healing, crew movement speed, repair, fire fighting and breach patching speeds,
 fire damage to systems and crew, suffocation damage, weapon charge loss when unpowered,
-the weapons manning bonus, ion lock duration, crew skills, and reward amounts.
+the weapons manning bonus, ion lock duration, weapons, repair and combat skills, and reward amounts.
 
 Runs (estimates unless noted):
 

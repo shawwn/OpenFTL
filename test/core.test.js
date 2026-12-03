@@ -290,3 +290,23 @@ test('a run survives save and load', async () => {
   assert.equal(back.beacons.length, run.beacons.length);
   assert.deepEqual([...back.links.get(back.at)], [...run.links.get(run.at)]);
 });
+
+test('crew skills raise evasion as the helm gains experience', async () => {
+  const { p } = await setup(2);
+  const { skillLevel } = await import('../src/interior.js');
+  const before = evasion(p);
+  const pilotRoom = p.systems.get('pilot').room;
+  const pilot = p.interior.crew.find((c) => crewRoom(p.interior, c) === pilotRoom);
+  pilot.xp.pilot = 26; // rank 2 for a human
+  assert.equal(skillLevel(pilot, 'pilot'), 2);
+  assert.equal(evasion(p), before + 5);
+});
+
+test('reactor prices follow the level brackets', async () => {
+  const { run } = await runSetup();
+  const { reactorCost } = await import('../src/campaign.js');
+  run.ship.reactor = 8;
+  assert.equal(reactorCost(run), 20);
+  run.ship.reactor = 10;
+  assert.equal(reactorCost(run), 25);
+});

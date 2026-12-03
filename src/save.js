@@ -27,7 +27,7 @@ export function saveRun(run) {
       bp: ship.bp.name, hull: ship.hull, maxHull: ship.maxHull, reactor: ship.reactor, missiles: ship.missiles,
       systems: [...ship.systems.values()].map((s) => [s.name, s.level]),
       weapons: ship.weapons.map((w) => w.bp.name),
-      crew: it.crew.map((c) => ({ cls: c.cls, name: c.name, hp: c.hp, room: it.tiles[c.tile].room, home: c.home })),
+      crew: it.crew.map((c) => ({ cls: c.cls, name: c.name, hp: c.hp, room: it.tiles[c.tile].room, home: c.home, xp: c.xp })),
     },
     run: {
       sectorIndex: run.sectorIndex, sectorTitle: run.sectorTitle, usedSectors: [...run.usedSectors],
@@ -87,7 +87,7 @@ export async function loadRun(data, events, j, rng) {
   ship.interior.crew = [];
   for (const c of j.ship.crew) {
     const m = addCrew(ship.interior, c.cls, c.room, c.name);
-    if (m) { m.hp = c.hp; m.home = c.home; }
+    if (m) { m.hp = c.hp; m.home = c.home; if (c.xp) m.xp = { ...m.xp, ...c.xp }; }
   }
   autoPower(ship);
   const r = j.run;

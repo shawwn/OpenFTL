@@ -35,6 +35,7 @@ export const INTERIOR = {
  * @typedef {{
  *   id: number, cls: string, name: string, hp: number, maxHp: number, tile: number,
  *   x: number, y: number, path: number[], home: number, busy: string,
+ *   xp: {pilot: number, engines: number, shields: number},
  * }} CrewMember
  * @typedef {{tiles: Tile[], byKey: Map<string, number>, roomTiles: Map<number, number[]>,
  *   o2: Map<number, number>, fires: Map<number, number>, breaches: Map<number, number>,
@@ -172,7 +173,7 @@ export function addCrew(it, cls, room, name) {
   /** @type {CrewMember} */
   const c = {
     id: it.nextCrewId++, cls, name, hp: INTERIOR.crewHp, maxHp: INTERIOR.crewHp,
-    tile, x: p.x, y: p.y, path: [], home: room, busy: '',
+    tile, x: p.x, y: p.y, path: [], home: room, busy: '', xp: { pilot: 0, engines: 0, shields: 0 },
   };
   it.crew.push(c);
   return c;
@@ -180,6 +181,15 @@ export function addCrew(it, cls, room, name) {
 
 /** Room a crew member is in right now. @param {Interior} it @param {CrewMember} c */
 export const crewRoom = (it, c) => it.tiles[c.tile].room;
+
+// game: experience needed per skill rank (two ranks per skill); humans learn a little faster.
+export const SKILL_XP = { pilot: [15, 13], engines: [15, 13], shields: [55, 50] };
+
+/** Skill rank 0 to 2. @param {CrewMember} c @param {'pilot' | 'engines' | 'shields'} skill */
+export function skillLevel(c, skill) {
+  const need = SKILL_XP[skill][c.cls === 'human' ? 1 : 0];
+  return Math.min(2, Math.floor(c.xp[skill] / need));
+}
 
 /** Crew standing still in a room. @param {Interior} it @param {number} room */
 export function crewIn(it, room) {
