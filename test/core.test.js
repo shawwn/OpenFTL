@@ -45,7 +45,7 @@ for (const [label, files] of [
     assert.deepEqual(d.expandList('TEST_ENEMY_WEAPONS'), ['TEST_LASER', 'TEST_ION', 'TEST_MISSILE']);
     assert.ok(d.weaponAnims.get('test_gun'));
     const lay = await d.layout('testbed');
-    assert.equal(lay.rooms.length, 8);
+    assert.equal(lay.rooms.length, 9);
     assert.equal(lay.mounts.length, 3);
     assert.equal(lay.hull.w, 330);
     assert.equal(d.shipImagePath('raider'), 'img/ships_glow/raider_base.png');
@@ -431,4 +431,35 @@ test('environment tags in events are read', async () => {
   const sunny = list.children.filter((c) => c.tag === 'event')[1];
   const out = readEvent(ev, d, sunny, rng, () => true);
   assert.equal(out.environment, 'sun');
+});
+
+import { cloak, cloakReady, sensorLevel } from '../src/combat.js';
+
+test('cloaking adds 60% evasion and stops enemy weapons charging', async () => {
+  const { p, e, world } = await setup(31);
+  assert.ok(e.systems.get('cloaking'));
+  setSystemPower(e, 'cloaking', 1);
+  e.systems.get('cloaking').power = 1;
+  const base = evasion(e);
+  assert.ok(cloakReady(e));
+  assert.ok(cloak(e));
+  assert.equal(evasion(e), base + 60);
+  const w = p.weapons.find((x) => x.powered);
+  const c0 = w.charge;
+  tick(world, 2);
+  assert.equal(w.charge, c0, 'player weapons held while the enemy is cloaked');
+  tick(world, 4);
+  assert.equal(e.cloakT, 0, 'level 1 cloak lasts 5 seconds');
+  assert.ok(!cloakReady(e), 'then it recharges');
+});
+
+test('sensor levels: manning adds one, nebulas blind them', async () => {
+  const { p, world } = await setup(32);
+  assert.equal(sensorLevel(world, p), 2);
+  const room = p.systems.get('sensors').room;
+  orderMove(p.interior, p.interior.crew[2], room);
+  tick(world, 8);
+  assert.equal(sensorLevel(world, p), 3);
+  setHazard(world, 'nebula');
+  assert.equal(sensorLevel(world, p), 0);
 });

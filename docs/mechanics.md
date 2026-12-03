@@ -57,3 +57,12 @@ Hazards:
 * Pulsar bursts ionize systems by 1 + half their power, the formula on the game wiki's hazard page; how often
   they come and how many systems they hit are estimates.
 * Estimates: asteroid frequency, and ion storms halving reactor output for the fight.
+
+Sensors and cloaking:
+
+* game: sensors show your own rooms at level 1, enemy rooms at level 2 and enemy weapon charge at level 3;
+  manning adds a level; nebulas blind sensors. Rooms with your own crew in them are always visible.
+* game: cloaking adds 60% evasion, enemy weapons do not charge while you are cloaked, firing while cloaked
+  shortens the cloak, and a level 1 cloak lasts 5 seconds.
+* Estimates: cloak length at levels 2 and 3 (10 s, 15 s), cloak recharge (20 s), and how much each volley
+  fired while cloaked shortens it.

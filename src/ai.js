@@ -1,7 +1,7 @@
 // @ts-check
 // Enemy captain. Uses the same commands a player would.
 
-import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall } from './combat.js';
+import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall, cloak, cloakReady } from './combat.js';
 import { orderMove, crewRoom, roomHasTrouble, findPath, crewIn } from './interior.js';
 
 /** @typedef {import('./combat.js').World} World */
@@ -9,6 +9,8 @@ import { orderMove, crewRoom, roomHasTrouble, findPath, crewIn } from './interio
 
 /** @param {World} world @param {Ship} ship @param {number} dt */
 export function enemyAI(world, ship, dt) {
+  // Cloak as soon as a volley is on its way, if the cloak is ready.
+  if (cloakReady(ship) && world.projectiles.some((p) => p.to === ship && p.delay <= 0)) cloak(ship);
   ship.aiT -= dt;
   if (ship.aiT > 0) return;
   ship.aiT = RULES.enemyThinkSec;

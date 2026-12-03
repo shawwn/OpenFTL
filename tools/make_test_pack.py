@@ -74,6 +74,7 @@ BLUEPRINTS = """
     <medbay power="1" room="5" start="true"/>
     <doors power="1" room="6" start="true"/>
     <teleporter power="1" room="7" start="true"/>
+    <sensors power="2" room="8" start="true"/>
   </systemList>
   <weaponSlots>4</weaponSlots>
   <weaponList missiles="8" count="3">
@@ -96,6 +97,7 @@ AUTO = """
     <engines power="1" max="8" room="2"/>
     <weapons power="3" max="8" room="3"/>
     <oxygen power="1" max="3" room="4"/>
+    <cloaking power="1" max="3" room="5"/>
   </systemList>
   <weaponSlots>3</weaponSlots>
   <weaponList missiles="4" load="TEST_ENEMY_WEAPONS"/>
@@ -185,11 +187,11 @@ EVENT_SHIPS = """
 
 # Player ship: a 6 x 3 tile arrangement. Rooms: id x y w h.
 TESTBED_ROOMS = [(0, 6, 1, 1, 1), (1, 4, 0, 2, 1), (2, 0, 1, 2, 1), (3, 4, 2, 2, 1),
-                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1), (7, 0, 2, 2, 1)]
-TESTBED_DOORS = [(0, 2, 2, 7, 0), (0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
+                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1), (7, 0, 2, 2, 1), (8, 6, 0, 1, 1)]
+TESTBED_DOORS = [(6, 0, 1, 8, 1), (0, 2, 2, 7, 0), (0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
 # Enemy: tall arrangement.
-RAIDER_ROOMS = [(0, 1, 0, 1, 1), (1, 0, 1, 2, 1), (2, 0, 4, 2, 1), (3, 0, 2, 2, 2), (4, 2, 2, 1, 2)]
-RAIDER_DOORS = [(0, 1, 1, -1, 1), (1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]
+RAIDER_ROOMS = [(0, 1, 0, 1, 1), (1, 0, 1, 2, 1), (2, 0, 4, 2, 1), (3, 0, 2, 2, 2), (4, 2, 2, 1, 2), (5, 2, 4, 1, 1)]
+RAIDER_DOORS = [(2, 4, 2, 5, 1), (0, 1, 1, -1, 1), (1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]
 
 
 def layout_txt(rooms, doors, ellipse):

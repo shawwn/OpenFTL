@@ -34,6 +34,10 @@ export const RULES = {
   asteroidEverySec: [6, 12], // estimate: time between asteroid strikes on the player
   pulsarEverySec: [20, 26],  // estimate: time between pulsar ion bursts
   pulsarSystems: 2,          // estimate: systems hit per burst
+  cloakEvasion: 60,          // game: cloaking adds a flat 60% evasion
+  cloakSec: [0, 5, 10, 15],  // game: 5 s at level 1; levels 2 and 3 are estimates
+  cloakCooldownSec: 20,      // estimate: recharge time after a cloak ends
+  cloakFirePenalty: 0.25,    // estimate: share of the full duration lost per volley fired while cloaked
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -55,6 +59,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
  *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
+ *   cloakT: number, cloakCd: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
@@ -118,7 +123,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -241,13 +246,14 @@ function train(ship, name, skill) {
 export function evasion(ship) {
   const eng = ship.systems.get('engines');
   const pilot = ship.systems.get('pilot');
-  if (!eng || !pilot || capacity(pilot) <= 0 || ship.dead || eng.power <= 0) return 0;
+  if (!eng || !pilot || capacity(pilot) <= 0 || ship.dead) return 0;
+  if (eng.power <= 0) return ship.cloakT > 0 ? RULES.cloakEvasion : 0;
   const table = RULES.engineEvasion;
   let base = table[Math.min(eng.power, table.length - 1)];
   const helm = manned(ship, 'pilot');
   if (!helm) base *= RULES.autopilot[Math.min(capacity(pilot), RULES.autopilot.length - 1)] ?? 0;
   if (!helm && base <= 0) return 0;
-  let e = base;
+  let e = base + (ship.cloakT > 0 ? RULES.cloakEvasion : 0);
   const ps = mannedSkill(ship, 'pilot', 'pilot');
   const es = mannedSkill(ship, 'engines', 'engines');
   if (ps >= 0) e += RULES.mannedEvasion[ps];
@@ -367,6 +373,32 @@ export function teamCrew(world, team) {
 }
 
 /** @param {Ship} ship */
+export function cloakReady(ship) {
+  const c = ship.systems.get('cloaking');
+  return !!c && c.power > 0 && capacity(c) > 0 && ship.cloakT <= 0 && ship.cloakCd <= 0;
+}
+
+/** Turn on the cloak. @param {Ship} ship */
+export function cloak(ship) {
+  if (!cloakReady(ship)) return false;
+  const c = /** @type {Sys} */ (ship.systems.get('cloaking'));
+  ship.cloakT = RULES.cloakSec[Math.min(c.power, RULES.cloakSec.length - 1)] || 5;
+  return true;
+}
+
+/**
+ * What the player's sensors show: 0 nothing, 1 own rooms, 2 enemy rooms, 3 enemy weapon charge.
+ * Manning raises the level by one; nebulas blind sensors.
+ * @param {World} world @param {Ship} ship
+ */
+export function sensorLevel(world, ship) {
+  if (world.hazard?.type === 'nebula') return 0;
+  const s = ship.systems.get('sensors');
+  if (!s || capacity(s) <= 0) return 0;
+  return Math.min(3, capacity(s) + (manned(ship, 'sensors') ? 1 : 0));
+}
+
+/** @param {Ship} ship */
 export function teleportReady(ship) {
   const t = ship.systems.get('teleporter');
   return !!t && t.power > 0 && capacity(t) > 0 && ship.teleT >= 1;
@@ -435,6 +467,10 @@ function fire(world, ship, i) {
   }
   w.charge = 0;
   w.fireT = 0.35;
+  if (ship.cloakT > 0) {
+    const c = ship.systems.get('cloaking');
+    ship.cloakT -= (RULES.cloakSec[Math.min(c?.power ?? 1, RULES.cloakSec.length - 1)] || 5) * RULES.cloakFirePenalty;
+  }
   if (!ship.autofire) w.target = null;
 }
 
@@ -597,16 +633,22 @@ export function step(world, dt, ai) {
       world.events.push({ type: 'crewlost', ship, t: world.time });
       continue;
     }
+    // Cloak runs down, then recharges
+    if (ship.cloakT > 0) {
+      ship.cloakT -= dt;
+      if (ship.cloakT <= 0) { ship.cloakT = 0; ship.cloakCd = RULES.cloakCooldownSec; }
+    } else if (ship.cloakCd > 0) ship.cloakCd = Math.max(0, ship.cloakCd - dt);
     // Teleporter recharge
     const tele = ship.systems.get('teleporter');
     if (tele && tele.power > 0 && capacity(tele) > 0) {
       const sec = RULES.teleportSec[Math.min(capacity(tele), RULES.teleportSec.length - 1)] || 20;
       ship.teleT = Math.min(1, ship.teleT + dt / sec);
     }
-    // Weapons
+    // Weapons. A cloaked opponent stops them from charging.
+    const foeCloaked = (other(world, ship)?.cloakT ?? 0) > 0;
     ship.weapons.forEach((w, i) => {
       w.fireT = Math.max(0, w.fireT - dt);
-      if (w.powered) w.charge = Math.min(w.bp.cooldown, w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
+      if (w.powered && foeCloaked) { /* hold charge */ } else if (w.powered) w.charge = Math.min(w.bp.cooldown, w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
       else w.charge = Math.max(0, w.charge - dt * RULES.depowerDrain);
       if (weaponReady(w, ship) && w.target !== null) fire(world, ship, i);
     });

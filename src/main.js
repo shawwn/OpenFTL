@@ -4,7 +4,7 @@ import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
-  gatherCrew, setHazard,
+  gatherCrew, setHazard, cloak, cloakReady, sensorLevel,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -437,7 +437,8 @@ function updatePanel() {
   $('hazard').textContent = hzName;
   $('hazard').hidden = !hzName;
   const foe = world.ships[1];
-  $('hud-enemy').innerHTML = foe ? hudHtml(foe) : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
+  const sens = sensorLevel(world, player);
+  $('hud-enemy').innerHTML = foe ? hudHtml(foe) + (sens >= 3 ? `<div>Weapons ${foe.weapons.map((w) => `${Math.floor((w.charge / w.bp.cooldown) * 100)}%`).join(' ')}</div>` : '') : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
   $('reactor').innerHTML = `<b>${freePower(player)}</b>free<br>${usedPower(player)}/${player.reactor}`;
   for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('systems').querySelectorAll('.sys'))) {
     const s = player.systems.get(div.dataset.sys ?? '');
@@ -493,6 +494,13 @@ function updatePanel() {
     $('beam').textContent = beaming ? 'Pick a room' : ready ? 'Send crew' : `Teleporter ${Math.floor(player.teleT * 100)}%`;
     $('beam').classList.toggle('ready', ready);
     $('recall').hidden = !myCrew().some((m) => m.ship !== player);
+  }
+  const cb = $('cloak');
+  const cs = player.systems.get('cloaking');
+  cb.hidden = !cs || !world.ships[1];
+  if (!cb.hidden) {
+    cb.classList.toggle('ready', cloakReady(player));
+    cb.textContent = player.cloakT > 0 ? `Cloaked ${player.cloakT.toFixed(1)}s` : cloakReady(player) ? 'Cloak' : player.cloakCd > 0 ? `Cloak ${Math.ceil(player.cloakCd)}s` : 'Cloak off';
   }
   const jb = $('jump');
   if (!jb.hidden) {
@@ -590,6 +598,11 @@ canvas.addEventListener('pointerdown', (ev) => {
   selectedCrew = null;
 });
 
+$('cloak').addEventListener('click', () => {
+  if (!world) return;
+  if (!cloak(world.ships[0])) flash('Cloak is not ready');
+});
+
 $('beam').addEventListener('click', () => {
   if (!world) return;
   if (!teleportReady(world.ships[0])) { flash('Teleporter is charging'); return; }
@@ -670,7 +683,7 @@ function frame(/** @type {number} */ now) {
     if (w.target === null) return;
     targets.set(w.target, [...(targets.get(w.target) ?? []), i]);
   });
-  render(ctx, world, view, { targeting: selected !== null || beaming, targets, selectedCrew });
+  render(ctx, world, view, { targeting: selected !== null || beaming, targets, selectedCrew, sensors: sensorLevel(world, world.ships[0]) });
   panelT -= elapsed;
   if (panelT <= 0) {
     panelT = 0.1;

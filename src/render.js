@@ -197,10 +197,16 @@ function drawBackdrop(ctx, w, h, t) {
 
 /**
  * @param {CanvasRenderingContext2D} ctx @param {Ship} ship @param {number} t
- * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null}} ui
+ * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null, sensors?: number}} ui
  */
 function drawShip(ctx, ship, t, ui) {
   const it = ship.interior;
+  // What the player can see inside this ship.
+  const sensors = ui.sensors ?? 3;
+  const seen = (/** @type {number} */ roomId) => {
+    if (ship.side === 'player') return sensors >= 1 || it.crew.some((c) => c.team === 'player' && it.tiles[c.tile].room === roomId);
+    return sensors >= 2 || it.crew.some((c) => c.team === 'player' && it.tiles[c.tile].room === roomId);
+  };
   const v = ship.view;
   ctx.save();
   if (ship.dead && ship.lostBy === 'hull') {
@@ -210,6 +216,7 @@ function drawShip(ctx, ship, t, ui) {
   }
   ctx.translate(v.ox, v.oy);
   ctx.scale(v.s, v.s);
+  if (ship.cloakT > 0) ctx.globalAlpha *= 0.45;
   const art = ship.art;
 
   // Hull
@@ -268,8 +275,16 @@ function drawShip(ctx, ship, t, ui) {
     ctx.strokeRect(x, y, w, h);
   }
 
+  // Rooms the sensors cannot see
+  for (const r of ship.layout.rooms) {
+    if (seen(r.id)) continue;
+    ctx.fillStyle = 'rgba(20,24,36,0.82)';
+    ctx.fillRect(r.x * TILE, r.y * TILE, r.w * TILE, r.h * TILE);
+  }
+
   // Breaches and fires
   for (const [ti, hp] of it.breaches) {
+    if (!seen(it.tiles[ti].room)) continue;
     const c = tileCenter(it, ti);
     ctx.save();
     ctx.translate(c.x, c.y);
@@ -292,6 +307,7 @@ function drawShip(ctx, ship, t, ui) {
     ctx.restore();
   }
   for (const [ti, hp] of it.fires) {
+    if (!seen(it.tiles[ti].room)) continue;
     const c = tileCenter(it, ti);
     const k = hp / 100;
     for (let f = 0; f < 4; f++) {
@@ -324,6 +340,7 @@ function drawShip(ctx, ship, t, ui) {
 
   // Crew (first frame of each sprite sheet, or a marker)
   for (const c of it.crew) {
+    if (!seen(it.tiles[c.tile].room)) continue;
     const im = crewArt.get(c.cls);
     const tx = c.x - TILE / 2, ty = c.y - TILE / 2;
     if (c.team !== ship.side) {
@@ -517,7 +534,7 @@ function beam(ctx, ship, room, a) {
 /**
  * @param {CanvasRenderingContext2D} ctx @param {World} world
  * @param {{w: number, h: number, player: Rect, enemy: Rect}} layout
- * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null}} ui
+ * @param {{targeting: boolean, targets: Map<number, number[]>, selectedCrew?: number | null, sensors?: number}} ui
  */
 export function render(ctx, world, layout, ui) {
   const [player, enemy] = world.ships;
@@ -559,7 +576,7 @@ export function render(ctx, world, layout, ui) {
     roundRect(ctx, layout.enemy.x, layout.enemy.y, layout.enemy.w, layout.enemy.h, 12);
     ctx.stroke();
   }
-  drawShip(ctx, player, world.time, { targeting: false, targets: new Map(), selectedCrew: ui.selectedCrew ?? null });
+  drawShip(ctx, player, world.time, { targeting: false, targets: new Map(), selectedCrew: ui.selectedCrew ?? null, sensors: ui.sensors });
   if (enemy) drawShip(ctx, enemy, world.time, ui);
   drawProjectiles(ctx, world);
   drawEvents(ctx, world);
