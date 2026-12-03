@@ -28,7 +28,10 @@
     <p id="status" class="status"></p>
     <div id="pick" hidden>
       <label>Your ship <select id="player-ship"></select></label>
-      <label>Opponent <select id="enemy-ship"></select></label>
+      <label>Opponent (quick battle) <select id="enemy-ship"></select></label>
+      <label>Difficulty <select id="difficulty">
+        <option value="-1">Easy</option><option value="0" selected>Normal</option><option value="1">Hard</option>
+      </select></label>
       <button id="continue-run" class="primary" hidden>Continue saved run</button>
       <button id="start-run" class="primary">Start a run</button>
       <button id="start" class="secondary">Quick battle</button>
@@ -71,6 +74,7 @@
   </div>
   <div id="banner" hidden></div>
   <div id="hazard" hidden></div>
+  <div id="intro" hidden></div>
   <div id="overlay" hidden>
     <div class="card">
       <h2 id="overlay-title"></h2>

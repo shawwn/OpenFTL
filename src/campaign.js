@@ -5,6 +5,7 @@
 
 import { addCrew } from './interior.js';
 import { clampPower } from './combat.js';
+import { crewName } from './names.js';
 
 /** @typedef {import('./data.js').GameData} GameData */
 /** @typedef {import('./events.js').EventDB} EventDB */
@@ -32,17 +33,18 @@ export const FLEET = { start: -0.3, step: 0.1, fuelReward: 1, sectorBonus: 2 };
  *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
  *   beacons: Beacon[], links: Map<number, Set<number>>, at: number,
  *   fuel: number, scrap: number, cargo: string[], over: '' | 'won' | 'lost',
- *   fleetX: number,
+ *   fleetX: number, difficulty: number,
+ *   stats: {jumps: number, ships: number, scrap: number, crewLost: number},
  * }} Run
  */
 
 /** @param {GameData} data @param {EventDB} events @param {Ship} ship @param {() => number} rng @returns {Run} */
-export function newRun(data, events, ship, rng) {
+export function newRun(data, events, ship, rng, difficulty = 0) {
   /** @type {Run} */
   const run = {
     data, events, ship, rng, sectorIndex: 0, sectorTitle: '', usedSectors: new Set(),
     beacons: [], links: new Map(), at: 0, fuel: 16, scrap: 30, cargo: [], over: '',
-    fleetX: FLEET.start,
+    fleetX: FLEET.start, difficulty, stats: { jumps: 0, ships: 0, scrap: 0, crewLost: 0 },
   };
   generateSector(run);
   return run;
@@ -149,6 +151,7 @@ export function canJump(run, id) {
 export function jump(run, id) {
   if (!canJump(run, id)) return null;
   run.fuel -= 1;
+  run.stats.jumps += 1;
   run.fleetX += FLEET.step;
   run.at = id;
   const b = run.beacons[id];
@@ -192,8 +195,11 @@ export function applyEffects(run, effects) {
   for (const e of effects) {
     if (e.kind === 'scrap' || e.kind === 'fuel') {
       const before = run[e.kind];
-      run[e.kind] = Math.max(0, before + e.amount);
+      // Difficulty scales scrap income (an estimate, like the game's own easy and hard modes).
+      const amt = e.kind === 'scrap' && e.amount > 0 ? Math.round(e.amount * (1 - 0.2 * run.difficulty)) : e.amount;
+      run[e.kind] = Math.max(0, before + amt);
       const d = run[e.kind] - before;
+      if (e.kind === 'scrap' && d > 0) run.stats.scrap += d;
       if (d) lines.push(`${d > 0 ? '+' : ''}${d} ${e.kind}`);
     } else if (e.kind === 'drones') {
       const before = ship.droneParts;
@@ -214,8 +220,7 @@ export function applyEffects(run, effects) {
       const rooms = ship.layout.rooms.map((r) => r.id);
       for (let k = 0; k < e.amount; k++) {
         const cls = e.name ?? 'human';
-        const n = ship.interior.crew.length + 1;
-        const c = addCrew(ship.interior, cls, rooms[Math.floor(run.rng() * rooms.length)] ?? 0, `${cls[0].toUpperCase()}${cls.slice(1)} ${n}`);
+        const c = addCrew(ship.interior, cls, rooms[Math.floor(run.rng() * rooms.length)] ?? 0, crewName(run.rng));
         if (c) lines.push(`New crew member: ${c.name}`);
         else lines.push('No room aboard for more crew');
       }

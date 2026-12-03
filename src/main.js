@@ -32,7 +32,7 @@ let muted = false;
 try { muted = localStorage.getItem('openftl-muted') === '1'; } catch { /* no storage */ }
 
 /** Player settings, kept in this browser. */
-const settings = { pauseOnStart: true, autofire: true, speed: 1 };
+const settings = { pauseOnStart: true, autofire: true, speed: 1, difficulty: 0 };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('openftl-settings') ?? '{}')); } catch { /* defaults */ }
 function saveSettings() {
   try { localStorage.setItem('openftl-settings', JSON.stringify(settings)); } catch { /* no storage */ }
@@ -99,6 +99,7 @@ async function loadData(files, remember) {
     status.textContent = `Loaded ${data.ships.size} ships, ${data.weapons.size} weapons and ${events.events.size + events.lists.size} events.`;
     if (!n) throw new Error('No player ships found in this data.');
     fillPickers();
+    /** @type {HTMLSelectElement} */ ($('difficulty')).value = String(settings.difficulty);
     $('pick').hidden = false;
     $('continue-run').hidden = !savedRunInfo(data);
     if (remember) {
@@ -150,6 +151,10 @@ async function newPlayerShip(/** @type {() => number} */ rng) {
 }
 
 $('continue-run').addEventListener('click', () => startRun(true).catch(showError));
+$('difficulty').addEventListener('change', () => {
+  settings.difficulty = Number(/** @type {HTMLSelectElement} */ ($('difficulty')).value);
+  saveSettings();
+});
 
 async function startRun(resume = false) {
   if (!data || !events) return;
@@ -165,13 +170,13 @@ async function startRun(resume = false) {
   $('setup').hidden = true;
   const d = data, ev = events;
   startCampaign({
-    data: d, events: ev, ship: player, rng,
+    data: d, events: ev, ship: player, rng, difficulty: settings.difficulty,
     fight: async (blueprint, sector, offer, boarders, environment) => {
       const bp = blueprint ? d.ships.get(blueprint) : undefined;
       const lay = bp ? await d.layout(bp.layout) : null;
       let enemy = null;
       if (bp && lay && lay.rooms.length) {
-        enemy = makeShip(d, bp, lay, 'enemy', rng, { sector });
+        enemy = makeShip(d, bp, lay, 'enemy', rng, { sector, difficulty: settings.difficulty });
         await loadShipArt(d, enemy);
       } else if (!boarders?.count) return 'hull'; // unreadable ship and nothing else: treat as won
       if (boarders?.count) {
@@ -264,7 +269,7 @@ async function startBattle(keep = null) {
     if (!ebp) continue;
     const lay = await data.layout(ebp.layout);
     if (!lay || !lay.rooms.length) continue;
-    enemy = makeShip(data, ebp, lay, 'enemy', rng);
+    enemy = makeShip(data, ebp, lay, 'enemy', rng, { difficulty: settings.difficulty });
     if (!enemy.weapons.length) { enemy = null; continue; }
     break;
   }
@@ -284,6 +289,14 @@ function beginWorld(player, enemy, rng) {
   ended = false;
   resetFx();
   player.autofire = settings.autofire;
+  const intro = $('intro');
+  if (enemy && data) {
+    intro.innerHTML = `<div class="k">ENEMY SHIP</div><div class="n">${escapeHtml(data.shipLabel(enemy.bp))}</div>`;
+  } else intro.innerHTML = `<div class="k">INTRUDER ALERT</div><div class="n">Boarders aboard!</div>`;
+  intro.hidden = false;
+  intro.style.animation = 'none';
+  void intro.offsetWidth;
+  intro.style.animation = '';
   paused = settings.pauseOnStart && !!enemy;
   if (paused) setTimeout(() => flash('Paused: aim your weapons, then tap Resume'), 50);
   setTimeout(maybeHelp, 100);

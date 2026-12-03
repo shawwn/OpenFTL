@@ -24,7 +24,7 @@ const esc = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&a
  *   fight: (blueprint: string, sector: number, surrender: {threshold: number, offer: () => Promise<boolean>} | null,
  *     boarders?: {count: number, cls: string} | null, environment?: string) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
  *   restore: (ship: import('./combat.js').Ship) => void,
- *   quit: () => void,
+ *   quit: () => void, difficulty?: number,
  * }} Host
  */
 
@@ -37,7 +37,7 @@ let busy = false;
 /** @param {Host} h @param {Run | null} [resume] */
 export function startCampaign(h, resume = null) {
   host = h;
-  run = resume ?? newRun(h.data, h.events, h.ship, h.rng);
+  run = resume ?? newRun(h.data, h.events, h.ship, h.rng, h.difficulty ?? 0);
   $('run').hidden = false;
   $('run-ship').onclick = () => shipScreen();
   $('run-store').onclick = () => run && storeScreen(run.beacons[run.at]);
@@ -167,7 +167,7 @@ function strandedCheck() {
   if (!anyFuel) {
     run.over = 'lost';
     clearRun();
-    modal('Stranded', '<p>Your fuel is gone and no help is coming. The run is over.</p>', [['Back to menu', leave]]);
+    summary('Stranded', 'Your fuel is gone and no help is coming.');
   }
 }
 
@@ -181,16 +181,19 @@ async function fleetFight() {
   busy = true;
   await ask('The pursuing fleet has caught up with you. A heavily armed warship moves to engage!', [], ['Battle stations!']);
   closeModal();
+  const crewBefore = r.ship.interior.crew.length;
   const result = bp ? await h.fight(bp, r.sectorIndex + FLEET.sectorBonus, null) : 'hull';
+  r.stats.crewLost += Math.max(0, crewBefore - r.ship.interior.crew.filter((c) => c.team === 'player').length);
   if (result === 'lost') {
     r.over = 'lost';
     busy = false;
     clearRun();
-    modal('Game over', '<p>The fleet caught you. Your journey ends here.</p>', [['Back to menu', leave]]);
+    summary('Game over', 'The fleet caught you. Your journey ends here.');
     return;
   }
   h.restore(r.ship);
   if (result === 'hull' || result === 'crew') {
+    r.stats.ships += 1;
     const lines = applyEffects(r, [{ kind: 'fuel', amount: FLEET.fuelReward }]);
     await ask('The warship is out of the fight. Its wreck holds little worth taking.', lines, ['Continue...']);
     closeModal();
@@ -247,15 +250,17 @@ async function playEvent(start) {
     const sur = st.shipDef ? child(st.shipDef, 'surrender') : null;
     const lo = Number(sur?.attrs.min ?? 0), hi = Number(sur?.attrs.max ?? lo);
     const offers = sur && sur.attrs.load && r.rng() < Number(sur.attrs.chance ?? 1);
+    const crewBefore = r.ship.interior.crew.length;
     const result = await h.fight(shipFight ? st.blueprint : '', r.sectorIndex, offers && shipFight ? {
       threshold: Math.round(lo + r.rng() * (hi - lo)),
       offer: async () => (await chain(/** @type {string} */ (sur.attrs.load))).calm,
     } : null, st.boarders, st.environment);
+    r.stats.crewLost += Math.max(0, crewBefore - r.ship.interior.crew.filter((c) => c.team === 'player').length);
     if (result === 'lost') {
       r.over = 'lost';
       busy = false;
       clearRun();
-      modal('Game over', '<p>Your journey ends here.</p>', [['Back to menu', leave]]);
+      summary('Game over', 'Your ship is gone. Your journey ends here.');
       return;
     }
     h.restore(r.ship);
@@ -263,6 +268,7 @@ async function playEvent(start) {
       await ask('You jump away and leave the fight behind.', [], ['Continue...']);
       closeModal();
     } else if (result === 'hull' || result === 'crew') {
+      if (shipFight) r.stats.ships += 1;
       const after = shipFight && st.shipDef ? child(st.shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(st.shipDef, 'destroyed') : null;
       if (!shipFight) {
         await ask('The boarders are dealt with.', [], ['Continue...']);
@@ -408,9 +414,19 @@ function shipScreen() {
   render();
 }
 
-function finish() {
+/** End of a run, won or lost. @param {string} title @param {string} text */
+function summary(title, text) {
+  if (!run) return;
   clearRun();
-  modal('Journey complete', `<p>You made it through all ${SECTORS} sectors.</p>`, [['Back to menu', leave]]);
+  const st = run.stats;
+  const crew = run.ship.interior.crew.filter((c) => c.team === 'player').map((c) => esc(c.name)).join(', ') || 'nobody';
+  modal(title, `<p>${esc(text)}</p><ul class="effects">` +
+    `<li>Reached sector ${run.sectorIndex + 1} of ${SECTORS}</li><li>${st.jumps} jumps, ${st.ships} ships defeated</li>` +
+    `<li>${st.scrap} scrap collected</li><li>Crew lost: ${st.crewLost}. Still aboard: ${crew}</li></ul>`, [['Back to menu', leave]]);
+}
+
+function finish() {
+  summary('Journey complete', `You made it through all ${SECTORS} sectors.`);
 }
 
 // ------------------------------------------------------------ modal

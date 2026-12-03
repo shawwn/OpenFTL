@@ -34,6 +34,7 @@ export function saveRun(run) {
       sectorIndex: run.sectorIndex, sectorTitle: run.sectorTitle, usedSectors: [...run.usedSectors],
       beacons: run.beacons, links: [...run.links].map(([k, v]) => [k, [...v]]), at: run.at,
       fuel: run.fuel, scrap: run.scrap, cargo: run.cargo, fleetX: run.fleetX,
+      difficulty: run.difficulty, stats: run.stats,
     },
   };
   try {
@@ -98,5 +99,6 @@ export async function loadRun(data, events, j, rng) {
     sectorIndex: r.sectorIndex, sectorTitle: r.sectorTitle, usedSectors: new Set(r.usedSectors),
     beacons: r.beacons, links: new Map(r.links.map(([k, v]) => [k, new Set(v)])), at: r.at,
     fuel: r.fuel, scrap: r.scrap, cargo: r.cargo, over: '', fleetX: r.fleetX ?? -0.3,
+    difficulty: r.difficulty ?? 0, stats: r.stats ?? { jumps: 0, ships: 0, scrap: 0, crewLost: 0 },
   };
 }

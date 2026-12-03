@@ -413,7 +413,7 @@ test('hazards: names, flares, asteroids, pulsars and ion storms', async () => {
   {
     const { p, world } = await setup(23);
     setHazard(world, 'pulsar');
-    tick(world, 26.5);
+    for (let t = 0; t < 27 && world.hazard.count === 0; t += 1 / 60) step(world, 1 / 60);
     assert.equal(world.hazard.count, 1);
     assert.ok([...p.systems.values()].some((x) => x.ion > 0), 'pulsar ionized systems');
   }

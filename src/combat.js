@@ -15,6 +15,7 @@ import {
   transferCrew,
 } from './interior.js';
 import { makeDrone, dronePower, powerDrone, unpowerDrone, stepDrones } from './drones.js';
+import { crewName } from './names.js';
 
 // Values marked "game" match published descriptions of the original game's
 // rules (see docs/mechanics.md). The rest are this engine's estimates.
@@ -78,12 +79,12 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  * @param {Layout} layout
  * @param {'player' | 'enemy'} side
  * @param {() => number} rng
- * @param {{sector?: number}} [opts]
+ * @param {{sector?: number, difficulty?: number}} [opts]
  * @returns {Ship}
  */
 export function makeShip(data, bp, layout, side, rng, opts = {}) {
   // Estimate: enemies gain about three system levels every four sectors.
-  const boost = side === 'enemy' ? Math.floor((opts.sector ?? 0) * 0.75) : 0;
+  const boost = side === 'enemy' ? Math.max(0, Math.floor((opts.sector ?? 0) * 0.75) + (opts.difficulty ?? 0)) : 0;
   /** @type {Map<string, Sys>} */
   const systems = new Map();
   for (const [name, s] of Object.entries(bp.systems)) {
@@ -133,7 +134,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   if (!classes.length && side === 'enemy') classes.push(...stationRooms.slice(0, 3).map(() => 'human'));
   classes.forEach((cls, k) => {
     const room = stationRooms[k] ?? layout.rooms[k % Math.max(1, layout.rooms.length)]?.id ?? 0;
-    addCrew(interior, cls, room, `${cls[0].toUpperCase()}${cls.slice(1)} ${k + 1}`, side);
+    addCrew(interior, cls, room, side === 'player' ? crewName(rng) : `${cls[0].toUpperCase()}${cls.slice(1)} ${k + 1}`, side);
   });
 
   /** @type {Ship} */
