@@ -28,6 +28,7 @@ BLUEPRINTS = """
   <short>Pulse Pair</short>
   <damage>1</damage><shots>2</shots><sp>0</sp>
   <cooldown>6</cooldown><power>1</power><cost>40</cost><rarity>1</rarity>
+  <launchSounds><sound>testZap</sound></launchSounds>
   <image>test_bolt</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
@@ -244,6 +245,17 @@ def hull_image(w, h, color):
     return im
 
 
+def tone_wav():
+    import math, wave
+    b = io.BytesIO()
+    with wave.open(b, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+        frames = b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * (880 - i / 30) * i / 22050) * (1 - i / 4410)))
+                          for i in range(4410))
+        w.writeframes(frames)
+    return b.getvalue()
+
+
 def drone_img():
     im = Image.new("RGBA", (30, 30), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
@@ -283,6 +295,7 @@ def files():
         "data/sector_data.xml": SECTORS,
         "data/events.xml": EVENTS,
         "data/events_ships.xml": EVENT_SHIPS,
+        "data/sounds.xml": "<sounds><testZap>test_zap.wav</testZap></sounds>\n",
         "data/testbed.txt": layout_txt(TESTBED_ROOMS, TESTBED_DOORS, (190, 110, 0, 0)),
         "data/testbed.xml": layout_xml((-40, -15, 330, 170), [(250, 20, True), (250, 150, True), (120, 10, True)]),
         "data/raider.txt": layout_txt(RAIDER_ROOMS, RAIDER_DOORS, (100, 150, 0, 0)),
@@ -297,6 +310,7 @@ def files():
         "img/ship/interior/test_room.png": png(room),
         "img/people/human_base.png": png(person),
         "img/ship/drones/test_drone_base.png": png(drone_img()),
+        "audio/waves/test_zap.wav": tone_wav(),
     }
     return data, res
 

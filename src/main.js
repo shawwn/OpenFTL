@@ -12,6 +12,7 @@ import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom, 
 import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
+import { Sounds } from './audio.js';
 import { startCampaign, showRun } from './campaign-ui.js';
 import { savedRunInfo, loadRun, clearRun } from './save.js';
 
@@ -24,6 +25,10 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 let data = null;
 /** @type {EventDB | null} */
 let events = null;
+/** @type {Sounds | null} */
+let sounds = null;
+let muted = false;
+try { muted = localStorage.getItem('openftl-muted') === '1'; } catch { /* no storage */ }
 /** @type {((r: 'hull' | 'crew' | 'lost' | 'fled' | 'surrender') => void) | null} set while a run's fight is on */
 let fightDone = null;
 /** @type {{threshold: number, offer: () => Promise<boolean>} | null} */
@@ -78,6 +83,8 @@ async function loadData(files, remember) {
     data = await GameData.load(archive, (m) => (status.textContent = m + '...'));
     status.textContent = 'Reading events...';
     events = await EventDB.load(data);
+    sounds = await Sounds.load(data);
+    sounds.muted = muted;
     const n = data.playerShips().length;
     status.textContent = `Loaded ${data.ships.size} ships, ${data.weapons.size} weapons and ${events.events.size + events.lists.size} events.`;
     if (!n) throw new Error('No player ships found in this data.');
@@ -538,6 +545,15 @@ function updatePanel() {
 }
 
 $('pause').addEventListener('click', () => { paused = !paused; });
+$('mute').addEventListener('click', () => {
+  muted = !muted;
+  if (sounds) sounds.muted = muted;
+  try { localStorage.setItem('openftl-muted', muted ? '1' : '0'); } catch { /* no storage */ }
+  $('mute').textContent = muted ? 'Sound off' : 'Sound on';
+});
+$('mute').textContent = muted ? 'Sound off' : 'Sound on';
+// Phones only allow sound after a tap.
+window.addEventListener('pointerdown', () => sounds?.unlock(), { capture: true });
 window.addEventListener('keydown', (ev) => {
   if (!world || $('game').hidden) return;
   if (ev.code === 'Space') { paused = !paused; ev.preventDefault(); }
@@ -693,6 +709,13 @@ function frame(/** @type {number} */ now) {
   for (const e of world.events) {
     if (!seenEvents.has(e)) {
       seenEvents.add(e);
+      const ws = e.weapon?.sounds;
+      if (sounds && ws) {
+        if (e.type === 'fire') sounds.play(ws.launch, e.ship.side === 'player' ? 1 : 0.7);
+        else if (e.type === 'hit') sounds.play(ws.hitShip);
+        else if (e.type === 'shield') sounds.play(ws.hitShield);
+        else if (e.type === 'miss') sounds.play(ws.miss, 0.6);
+      }
       if (e.type === 'flarewarn') flash('Solar flare incoming!');
       if (e.type === 'pulsar') flash('Pulsar burst: systems ionized');
     }

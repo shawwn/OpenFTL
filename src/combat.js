@@ -390,7 +390,7 @@ function stepHazard(world, dt) {
 const ASTEROID = {
   name: 'ASTEROID', type: 'ASTEROID', title: 'Asteroid', short: 'Asteroid', damage: 1, shots: 1, sp: 0, missiles: 0,
   ion: 0, sysDamage: 0, persDamage: 0, cooldown: 1, power: 0, fireChance: 0, breachChance: 0, image: '', weaponArt: '',
-  length: 0, cost: 0, rarity: 0,
+  length: 0, cost: 0, rarity: 0, sounds: { launch: [], hitShip: [], hitShield: [], miss: [] },
 };
 
 /** @param {World} world @param {Ship} ship @returns {Ship | undefined} */
@@ -498,6 +498,7 @@ function fire(world, ship, i) {
   }
   w.charge = 0;
   w.fireT = 0.35;
+  world.events.push({ type: 'fire', ship, weapon: w.bp, t: world.time });
   if (ship.cloakT > 0) {
     const c = ship.systems.get('cloaking');
     ship.cloakT -= (RULES.cloakSec[Math.min(c?.power ?? 1, RULES.cloakSec.length - 1)] || 5) * RULES.cloakFirePenalty;

@@ -488,3 +488,11 @@ test('drones: launching uses a part, combat drones attack, defense drones stop m
   tick(world, 1.5);
   assert.equal(p.hull, ph, 'missile was shot down');
 });
+
+test('weapon sound names and the sound file map are read', async () => {
+  const { d } = await setup(51);
+  assert.deepEqual(d.weapons.get('TEST_LASER').sounds.launch, ['testZap']);
+  const { Sounds } = await import('../src/audio.js');
+  const s = await Sounds.load(d);
+  assert.equal(s.paths.get('testzap'), 'audio/waves/test_zap.wav');
+});

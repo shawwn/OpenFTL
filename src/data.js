@@ -14,6 +14,7 @@ import { parseXml, findAll, child, kids, childText, childNum, num } from './xml.
  *   sysDamage: number, persDamage: number, cooldown: number, power: number,
  *   fireChance: number, breachChance: number,
  *   image: string, weaponArt: string, length: number, cost: number, rarity: number,
+ *   sounds: {launch: string[], hitShip: string[], hitShield: string[], miss: string[]},
  * }} WeaponBP
  *
  * @typedef {{name: string, maxPower: number, upgradeCost: number[]}} SystemBP
@@ -174,6 +175,12 @@ export class GameData {
         length: childNum(n, 'length', 0),
         cost: childNum(n, 'cost', 0),
         rarity: childNum(n, 'rarity', 0),
+        sounds: {
+          launch: kids(child(n, 'launchSounds'), 'sound').map((x) => x.text.trim()),
+          hitShip: kids(child(n, 'hitShipSounds'), 'sound').map((x) => x.text.trim()),
+          hitShield: kids(child(n, 'hitShieldSounds'), 'sound').map((x) => x.text.trim()),
+          miss: kids(child(n, 'missSounds'), 'sound').map((x) => x.text.trim()),
+        },
       });
     }
     for (const n of findAll(root, 'droneBlueprint')) {

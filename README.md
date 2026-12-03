@@ -52,7 +52,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Drones from your drone blueprints: attack and beam drones, defense drones that shoot down missiles and asteroids, anti-personnel and system repair drones, hull repair drones, and boarding drones; launching uses a drone part. Hacking drones are not supported yet
 
-Not yet: augments, hacking, mind control and other advanced systems, weapons, repair and combat skills, sound and music.
+* Weapon sound effects from your data (launch, hit, shield and miss sounds), with a sound on/off button. The sound file mapping is read loosely and has not been checked against real data yet, and formats your browser cannot decode are skipped
+
+Not yet: augments, hacking, mind control and other advanced systems, weapons, repair and combat skills, music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 
