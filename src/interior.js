@@ -16,13 +16,14 @@ export const INTERIOR = {
   o2FireUse: 0.5,          // percent per second per burning tile
   suffocateBelow: 5,       // crew take damage below this oxygen percent
   suffocateDps: 6,
-  fireMinO2: 10,           // fires die out below this oxygen percent
+  fireMinO2: 10,           // game: fires die out below this oxygen percent
+  closedDoorFireFactor: 1.75, // game: closed doors slow fire spread this many times
   fireSpreadChance: 0.06,  // per burning tile, per second
   fireCrewDps: 8,
   fireSystemSec: 9,        // burning tile-seconds per bar of system damage
   fireFightRate: 30,       // fire hp removed per crew per second
   breachRepairRate: 14,    // breach hp removed per crew per second
-  hitCrewDamage: 15,       // crew hp lost per point of damage in the hit room
+  hitCrewDamage: 15,       // game: crew hp lost per point of hull damage in the hit room
   medbayHealPerPower: 6.5, // hp per second per medbay power bar
   doorHoldSec: 0.7,        // a door stays open this long after crew pass
   repairSec: 6,            // crew-seconds to fix one damaged bar
@@ -293,14 +294,16 @@ export function stepInterior(ship, dt, rng, hooks) {
     }
     if (hp < 100) it.fires.set(t, Math.min(100, hp + 10 * dt));
     if (rng() < INTERIOR.fireSpreadChance * dt) {
-      const opts = [...it.tiles[t].n];
+      /** @type {{n: number, slow: boolean}[]} */
+      const opts = it.tiles[t].n.map((n) => ({ n, slow: false }));
       for (const d of it.doors) {
-        if (isAirlock(d) || !doorOpen(d)) continue;
-        if (d.t1 === t) opts.push(d.t2);
-        else if (d.t2 === t) opts.push(d.t1);
+        if (isAirlock(d)) continue;
+        if (d.t1 === t) opts.push({ n: d.t2, slow: !doorOpen(d) });
+        else if (d.t2 === t) opts.push({ n: d.t1, slow: !doorOpen(d) });
       }
-      const n = opts[Math.floor(rng() * opts.length)];
-      if (n !== undefined && !it.fires.has(n) && (it.o2.get(it.tiles[n].room) ?? 0) >= INTERIOR.fireMinO2) it.fires.set(n, 60);
+      const pick = opts[Math.floor(rng() * opts.length)];
+      const passes = pick && (!pick.slow || rng() < 1 / INTERIOR.closedDoorFireFactor);
+      if (pick && passes && !it.fires.has(pick.n) && (it.o2.get(it.tiles[pick.n].room) ?? 0) >= INTERIOR.fireMinO2) it.fires.set(pick.n, 60);
     }
     const ft = (it.fireT.get(room) ?? 0) + dt;
     if (ft >= INTERIOR.fireSystemSec) {

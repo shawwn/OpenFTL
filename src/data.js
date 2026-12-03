@@ -13,8 +13,10 @@ import { parseXml, findAll, child, kids, childText, childNum, num } from './xml.
  *   damage: number, shots: number, sp: number, missiles: number, ion: number,
  *   sysDamage: number, persDamage: number, cooldown: number, power: number,
  *   fireChance: number, breachChance: number,
- *   image: string, weaponArt: string, length: number,
+ *   image: string, weaponArt: string, length: number, cost: number, rarity: number,
  * }} WeaponBP
+ *
+ * @typedef {{name: string, maxPower: number, upgradeCost: number[]}} SystemBP
  *
  * @typedef {{level: number, max: number, room: number, start: boolean, img: string}} SystemBP
  *
@@ -46,6 +48,7 @@ export class GameData {
   constructor(archive) {
     this.archive = archive;
     /** @type {Map<string, WeaponBP>} */ this.weapons = new Map();
+    /** @type {Map<string, SystemBP>} */ this.systemBPs = new Map();
     /** @type {Map<string, ShipBP>} */ this.ships = new Map();
     /** @type {Map<string, string[]>} */ this.lists = new Map();
     /** @type {Map<string, AnimSheet>} */ this.sheets = new Map();
@@ -164,6 +167,15 @@ export class GameData {
         image: childText(n, 'image') ?? '',
         weaponArt: childText(n, 'weaponArt') ?? '',
         length: childNum(n, 'length', 0),
+        cost: childNum(n, 'cost', 0),
+        rarity: childNum(n, 'rarity', 0),
+      });
+    }
+    for (const n of findAll(root, 'systemBlueprint')) {
+      this.systemBPs.set(n.attrs.name, {
+        name: n.attrs.name,
+        maxPower: childNum(n, 'maxPower', 8),
+        upgradeCost: kids(child(n, 'upgradeCost'), 'level').map((l) => num(l.text.trim())),
       });
     }
     for (const n of findAll(root, 'shipBlueprint')) {

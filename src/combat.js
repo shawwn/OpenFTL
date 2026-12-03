@@ -12,14 +12,15 @@ import {
   buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR,
 } from './interior.js';
 
+// Values marked "game" match published descriptions of the original game's
+// rules (see docs/mechanics.md). The rest are this engine's estimates.
 export const RULES = {
-  shieldRechargeSec: 2,      // seconds to restore one shield layer
-  evasionPerEnginePower: 5,  // percent dodge per powered engine bar
-  maxEvasion: 60,
-  pilotMannedNeeded: true,   // no one at the helm means no dodging
-  mannedEvasionBonus: 5,     // percent, for crew at the helm and in engines
-  mannedChargeBonus: 0.1,    // weapons charge this much faster when manned
-  mannedShieldBonus: 0.15,   // shields recharge this much faster when manned
+  shieldLayerSec: [2, 2, 1.72, 1.5, 1.33],     // game: time to restore layer 1, 2, 3...
+  engineEvasion: [0, 5, 10, 15, 20, 25, 28, 31, 35], // game: evasion % by engine power
+  mannedEvasionBonus: 5,     // game: +5% each for manned helm and engines (untrained crew)
+  autopilot: [0, 0, 0.5, 0.8], // game: share of engine evasion kept with nobody at the helm, by piloting level
+  mannedShieldBonus: 0.1,    // game: untrained crew raise shield recharge rate by 10%
+  mannedChargeBonus: 0.1,    // estimate: weapons charge faster when manned
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -205,12 +206,15 @@ export function evasion(ship) {
   const eng = ship.systems.get('engines');
   const pilot = ship.systems.get('pilot');
   if (!eng || !pilot || capacity(pilot) <= 0 || ship.dead || eng.power <= 0) return 0;
+  const table = RULES.engineEvasion;
+  let base = table[Math.min(eng.power, table.length - 1)];
   const helm = manned(ship, 'pilot');
-  if (RULES.pilotMannedNeeded && !helm) return 0;
-  let e = eng.power * RULES.evasionPerEnginePower;
+  if (!helm) base *= RULES.autopilot[Math.min(capacity(pilot), RULES.autopilot.length - 1)] ?? 0;
+  if (!helm && base <= 0) return 0;
+  let e = base;
   if (helm) e += RULES.mannedEvasionBonus;
   if (manned(ship, 'engines')) e += RULES.mannedEvasionBonus;
-  return Math.min(RULES.maxEvasion, e);
+  return Math.round(e);
 }
 
 /** Rooms that hold a system, by room id. @param {Ship} ship */
@@ -260,7 +264,8 @@ function resolve(world, p) {
   const w = p.weapon;
   const ev = { ship, room: p.room, weapon: w, t: world.time, aim: p.aim };
   if (ship.dead) return;
-  if (world.rng() * 100 < evasion(ship)) {
+  // Beams cannot be dodged.
+  if (w.type !== 'BEAM' && world.rng() * 100 < evasion(ship)) {
     world.events.push({ ...ev, type: 'miss' });
     return;
   }
@@ -324,7 +329,8 @@ export function step(world, dt, ai) {
     const maxL = maxShieldLayers(ship);
     if (ship.shieldLayers < maxL) {
       ship.shieldCharge += dt * (manned(ship, 'shields') ? 1 + RULES.mannedShieldBonus : 1);
-      if (ship.shieldCharge >= RULES.shieldRechargeSec) {
+      const lt = RULES.shieldLayerSec;
+      if (ship.shieldCharge >= lt[Math.min(ship.shieldLayers, lt.length - 1)]) {
         ship.shieldCharge = 0;
         ship.shieldLayers++;
       }
