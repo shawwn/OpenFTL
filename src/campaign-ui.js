@@ -171,10 +171,54 @@ function strandedCheck() {
   if (!run) return;
   const anyFuel = run.fuel > 0 || run.beacons[run.at].store;
   if (!anyFuel) {
-    run.over = 'lost';
-    clearRun();
-    summary('Stranded', 'Your fuel is gone and no help is coming.');
+    modal('Out of fuel', '<p>Your tanks are dry. You can send a distress signal and hope someone friendly answers before the fleet does, or give up.</p>', [
+      ['Send a distress signal', () => { closeModal(); distress().catch(fail); }],
+      ['Give up', () => { if (!run) return; run.over = 'lost'; summary('Stranded', 'Your fuel is gone and no help came.'); }],
+    ]);
   }
+}
+
+/**
+ * Wait for help. The fleet moves while you wait. The odds are this engine's
+ * own: a trader with fuel, a hostile ship, or nothing.
+ */
+async function distress() {
+  if (!run || !host) return;
+  const r = run;
+  r.fleetX += FLEET.step;
+  drawMap();
+  if (overtaken(r, r.beacons[r.at])) return fleetFight();
+  const roll = r.rng();
+  if (roll < 0.45) {
+    const fuel = 2 + Math.floor(r.rng() * 3);
+    const cost = Math.min(r.scrap, 5 * fuel);
+    const lines = applyEffects(r, [{ kind: 'fuel', amount: fuel }, { kind: 'scrap', amount: -cost }]);
+    await ask(cost ? 'A passing trader answers your call and sells you some fuel.' : 'A kind trader answers your call and gives you some fuel for free.', lines, ['Continue...']);
+    closeModal();
+    drawMap();
+  } else if (roll < 0.75) {
+    const ships = r.data.enemyShips();
+    const bp = ships[Math.floor(r.rng() * ships.length)]?.name ?? '';
+    await ask('Your signal draws attention, just not the kind you hoped for. A hostile ship arrives!', [], ['Battle stations!']);
+    closeModal();
+    busy = true;
+    const result = bp ? await host.fight(bp, r.sectorIndex, null) : 'hull';
+    busy = false;
+    if (result === 'lost') { r.over = 'lost'; summary('Game over', 'Your distress call was answered by the wrong ship.'); return; }
+    host.restore(r.ship);
+    if (result === 'hull' || result === 'crew') {
+      r.stats.ships += 1;
+      const lines = applyEffects(r, rollReward('LOW', 'fuel', r.sectorIndex, r.rng, r.data));
+      await ask('You salvage what you can from the wreck, including some fuel.', lines, ['Continue...']);
+      closeModal();
+    }
+    drawMap();
+  } else {
+    await ask('Nobody answers. The fleet is getting closer.', [], ['Continue...']);
+    closeModal();
+    drawMap();
+  }
+  strandedCheck();
 }
 
 // ------------------------------------------------------------ events

@@ -32,7 +32,9 @@ let muted = false;
 try { muted = localStorage.getItem('openftl-muted') === '1'; } catch { /* no storage */ }
 
 /** Player settings, kept in this browser. */
-const settings = { pauseOnStart: true, autofire: true, speed: 1, difficulty: 0 };
+const settings = { pauseOnStart: true, autofire: true, speed: 1, difficulty: 0, autoPause: true };
+/** What auto pause has already reacted to in this fight. */
+let watch = { boarders: 0, lowHull: false, fires: 0, broken: new Set() };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('openftl-settings') ?? '{}')); } catch { /* defaults */ }
 function saveSettings() {
   try { localStorage.setItem('openftl-settings', JSON.stringify(settings)); } catch { /* no storage */ }
@@ -189,6 +191,11 @@ async function newPlayerShip(/** @type {() => number} */ rng) {
 }
 
 $('continue-run').addEventListener('click', () => startRun(true).catch(showError));
+{
+  const ap = /** @type {HTMLInputElement} */ ($('autopause'));
+  ap.checked = settings.autoPause;
+  ap.onchange = () => { settings.autoPause = ap.checked; saveSettings(); };
+}
 $('difficulty').addEventListener('change', () => {
   settings.difficulty = Number(/** @type {HTMLSelectElement} */ ($('difficulty')).value);
   saveSettings();
@@ -267,6 +274,32 @@ $('jump').addEventListener('click', () => {
   fightDone('fled');
 });
 
+/** Pause when something needs the player's attention. */
+function autoPauseCheck() {
+  if (!world) return;
+  const p = world.ships[0];
+  if (p.dead) return;
+  /** @type {string[]} */
+  const why = [];
+  const boarders = p.interior.crew.filter((c) => c.team !== 'player').length;
+  if (boarders > watch.boarders) why.push('Intruders aboard!');
+  watch.boarders = boarders;
+  const fires = p.interior.fires.size;
+  if (fires > 0 && watch.fires === 0) why.push('Fire on board!');
+  watch.fires = fires;
+  if (!watch.lowHull && p.hull <= p.maxHull / 3) { watch.lowHull = true; why.push('Hull critical!'); }
+  for (const s of p.systems.values()) {
+    if (s.damage >= s.level && !watch.broken.has(s.name)) {
+      watch.broken.add(s.name);
+      why.push(`${s.name[0].toUpperCase()}${s.name.slice(1)} knocked out!`);
+    } else if (s.damage < s.level) watch.broken.delete(s.name);
+  }
+  if (why.length) {
+    paused = true;
+    flash(`${why[0]} Paused.`);
+  }
+}
+
 let offering = false;
 function checkSurrender() {
   if (!world || !surrender || offering) return;
@@ -326,6 +359,7 @@ function beginWorld(player, enemy, rng) {
   aimingAll = false;
   ended = false;
   resetFx();
+  watch = { boarders: 0, lowHull: false, fires: 0, broken: new Set() };
   player.autofire = settings.autofire;
   const intro = $('intro');
   if (enemy && data) {
@@ -823,6 +857,7 @@ function frame(/** @type {number} */ now) {
   last = now;
   if (!world) return;
   checkSurrender();
+  if (settings.autoPause && !paused) autoPauseCheck();
   if (!paused && $('overlay').hidden) {
     acc += elapsed * settings.speed;
     while (acc >= DT) {

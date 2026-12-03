@@ -182,3 +182,4 @@ ul.help li { margin: 6px 0; }
 @keyframes introfade { 0% { opacity: 0; transform: translate(-50%, -40%); } 12% { opacity: 1; transform: translate(-50%, -50%); } 75% { opacity: 1; } 100% { opacity: 0; } }
 #preview { width: 100%; height: auto; aspect-ratio: 12 / 5; background: #070a14; border-radius: 12px; border: 1px solid var(--line); }
 #preview-info { font-size: 12px; margin: 6px 0 0; }
+.toggle.setup { padding: 8px 0; color: var(--dim); white-space: normal; }

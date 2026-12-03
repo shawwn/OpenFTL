@@ -97,3 +97,7 @@ Crew species (by crew blueprint name):
 * Walking speed relative to a human, from community measurements: Mantis 1.18, Crystal 0.81, Lanius (`anaerobic`) 0.85, Rock 0.51.
 * Engi repair, fight fires and patch breaches twice as fast; Rock are immune to fire.
 * Not modeled yet: Zoltan powering systems, Lanius draining oxygen and needing none, Slug sensing crew, Crystal lockdown, and suffocation differences.
+
+Running out of fuel (this engine's own design): you can send a distress signal; the fleet advances one step,
+and then a trader may sell or give you fuel, a hostile ship may answer, or nobody comes. You can keep trying
+until the fleet catches you, or give up.
