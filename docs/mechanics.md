@@ -23,3 +23,9 @@ Still estimates (to verify): oxygen fill and drain rates, breach and airlock ven
 medbay healing, crew movement speed, repair, fire fighting and breach patching speeds,
 fire damage to systems and crew, suffocation damage, weapon charge loss when unpowered,
 the weapons manning bonus, ion lock duration, crew skills, and reward amounts.
+
+Runs (estimates unless noted):
+
+* The first sector uses the `STANDARD_SPACE` sector description, as in the game; later sectors pick any eligible description, and unique ones appear once.
+* Each sector description entry adds between its min and max copies of an event; leftover beacons are empty.
+* Map shape, starting fuel (16), scrap (30), store prices, reward amounts, upgrade costs when the data has none, and enemy scaling by sector are this engine's own choices.

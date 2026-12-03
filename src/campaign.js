@@ -1,0 +1,323 @@
+// @ts-check
+// A run: sectors of beacons, fuel and scrap, events, stores and upgrades.
+// Sector contents come from the player's sector and event data. Prices and
+// map shape are this engine's own estimates (see docs/mechanics.md).
+
+import { addCrew } from './interior.js';
+import { clampPower } from './combat.js';
+
+/** @typedef {import('./data.js').GameData} GameData */
+/** @typedef {import('./events.js').EventDB} EventDB */
+/** @typedef {import('./events.js').Effect} Effect */
+/** @typedef {import('./combat.js').Ship} Ship */
+
+export const PRICES = {
+  fuel: 3, missiles: 6, drones: 8, hullPoint: 2, // estimates
+  reactorBase: 30, reactorStep: 5,               // estimates
+  systemFallback: (/** @type {number} */ level) => 15 + level * 10, // used when the data has no upgrade costs
+  sellFraction: 0.5,
+};
+
+export const SECTORS = 8;
+
+/**
+ * @typedef {{id: number, x: number, y: number, event: string, visited: boolean, start: boolean, exit: boolean,
+ *   store: boolean, stock: string[] | null}} Beacon
+ * @typedef {{
+ *   data: GameData, events: EventDB, ship: Ship, rng: () => number,
+ *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
+ *   beacons: Beacon[], links: Map<number, Set<number>>, at: number,
+ *   fuel: number, scrap: number, drones: number, cargo: string[], over: '' | 'won' | 'lost',
+ * }} Run
+ */
+
+/** @param {GameData} data @param {EventDB} events @param {Ship} ship @param {() => number} rng @returns {Run} */
+export function newRun(data, events, ship, rng) {
+  /** @type {Run} */
+  const run = {
+    data, events, ship, rng, sectorIndex: 0, sectorTitle: '', usedSectors: new Set(),
+    beacons: [], links: new Map(), at: 0, fuel: 16, scrap: 30, drones: 2, cargo: [], over: '',
+  };
+  generateSector(run);
+  return run;
+}
+
+/** @param {Run} run */
+function pickSector(run) {
+  const n = run.sectorIndex;
+  const all = run.events.sectors;
+  if (!all.length) return null;
+  if (n === 0) return all.find((s) => s.name === 'STANDARD_SPACE') ?? all.find((s) => s.minSector === 0) ?? all[0];
+  if (n === SECTORS - 1) {
+    const last = all.filter((s) => s.unique && s.minSector >= SECTORS - 1);
+    if (last.length) return last[Math.floor(run.rng() * last.length)];
+  }
+  const pool = all.filter((s) => s.minSector <= n && s.minSector < SECTORS - 1 && !(s.unique && run.usedSectors.has(s.name)) && s.events.length);
+  return pool.length ? pool[Math.floor(run.rng() * pool.length)] : all[0];
+}
+
+/** Build the beacon map for the current sector. @param {Run} run */
+export function generateSector(run) {
+  const rng = run.rng;
+  const sector = pickSector(run);
+  if (sector) run.usedSectors.add(sector.name);
+  run.sectorTitle = sector?.title ?? `Sector ${run.sectorIndex + 1}`;
+  /** @type {Beacon[]} */
+  const beacons = [];
+  const cols = 6, rows = 4;
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      if (c > 0 && c < cols - 1 && rng() < 0.12) continue;
+      beacons.push({
+        id: beacons.length,
+        x: (c + 0.2 + rng() * 0.6) / cols,
+        y: (r + 0.2 + rng() * 0.6) / rows,
+        event: '', visited: false, start: false, exit: false, store: false, stock: null,
+      });
+    }
+  }
+  /** @type {Map<number, Set<number>>} */
+  const links = new Map(beacons.map((b) => [b.id, new Set()]));
+  const link = (/** @type {number} */ a, /** @type {number} */ b) => { links.get(a)?.add(b); links.get(b)?.add(a); };
+  const dist = (/** @type {Beacon} */ a, /** @type {Beacon} */ b) => Math.hypot((a.x - b.x) * 1.6, a.y - b.y);
+  for (const a of beacons) {
+    const near = beacons.filter((b) => b !== a).sort((p, q) => dist(a, p) - dist(a, q));
+    for (const b of near.slice(0, 3)) if (dist(a, b) < 0.42) link(a.id, b.id);
+  }
+  // Join any separate clusters to their nearest neighbors.
+  for (;;) {
+    const seen = new Set([0]);
+    const q = [0];
+    while (q.length) for (const n of links.get(/** @type {number} */ (q.shift())) ?? []) if (!seen.has(n)) { seen.add(n); q.push(n); }
+    if (seen.size === beacons.length) break;
+    let best = null;
+    for (const a of beacons) if (seen.has(a.id)) for (const b of beacons) if (!seen.has(b.id)) {
+      if (!best || dist(a, b) < best.d) best = { a: a.id, b: b.id, d: dist(a, b) };
+    }
+    if (!best) break;
+    link(best.a, best.b);
+  }
+  const start = beacons.reduce((m, b) => (b.x < m.x ? b : m), beacons[0]);
+  const exit = beacons.reduce((m, b) => (b.x > m.x ? b : m), beacons[0]);
+  start.start = true;
+  exit.exit = true;
+  // Events: each sector entry contributes between min and max copies.
+  /** @type {string[]} */
+  const pool = [];
+  for (const e of sector?.events ?? []) {
+    const k = e.min + Math.floor(rng() * (Math.max(e.min, e.max) - e.min + 1));
+    for (let i = 0; i < k; i++) pool.push(e.name);
+  }
+  if (!pool.length) pool.push(...fallbackEvents(run));
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  for (const b of beacons) {
+    if (b.start) b.event = sector?.startEvent ?? '';
+    else b.event = pool.pop() ?? '';
+    b.store = /STORE/i.test(b.event);
+  }
+  start.visited = true;
+  run.beacons = beacons;
+  run.links = links;
+  run.at = start.id;
+}
+
+/** Events with a hostile ship, for data without sector descriptions. @param {Run} run */
+function fallbackEvents(run) {
+  const out = [];
+  for (const [name, ev] of run.events.events) {
+    if (JSON.stringify(ev).includes('"hostile":"true"')) out.push(name);
+  }
+  return out.slice(0, 40);
+}
+
+/** @param {Run} run @param {number} id */
+export function canJump(run, id) {
+  return run.links.get(run.at)?.has(id) === true && run.fuel > 0 && !run.over;
+}
+
+/** @param {Run} run @param {number} id */
+export function jump(run, id) {
+  if (!canJump(run, id)) return null;
+  run.fuel -= 1;
+  run.at = id;
+  const b = run.beacons[id];
+  const first = !b.visited;
+  b.visited = true;
+  return { beacon: b, first };
+}
+
+/** @param {Run} run */
+export function nextSector(run) {
+  run.sectorIndex += 1;
+  if (run.sectorIndex >= SECTORS) {
+    run.over = 'won';
+    return false;
+  }
+  generateSector(run);
+  return true;
+}
+
+/**
+ * Apply effects and describe them for the player.
+ * @param {Run} run @param {Effect[]} effects
+ */
+export function applyEffects(run, effects) {
+  const lines = [];
+  const ship = run.ship;
+  for (const e of effects) {
+    if (e.kind === 'scrap' || e.kind === 'fuel' || e.kind === 'drones') {
+      const before = run[e.kind];
+      run[e.kind] = Math.max(0, before + e.amount);
+      const d = run[e.kind] - before;
+      if (d) lines.push(`${d > 0 ? '+' : ''}${d} ${e.kind === 'drones' ? 'drone parts' : e.kind}`);
+    } else if (e.kind === 'missiles') {
+      const before = ship.missiles;
+      ship.missiles = Math.max(0, before + e.amount);
+      const d = ship.missiles - before;
+      if (d) lines.push(`${d > 0 ? '+' : ''}${d} missiles`);
+    } else if (e.kind === 'hull') {
+      const before = ship.hull;
+      ship.hull = Math.max(1, Math.min(ship.maxHull, ship.hull + e.amount));
+      const d = ship.hull - before;
+      if (d) lines.push(`${d > 0 ? '+' : ''}${d} hull`);
+    } else if (e.kind === 'crew') {
+      const rooms = ship.layout.rooms.map((r) => r.id);
+      for (let k = 0; k < e.amount; k++) {
+        const cls = e.name ?? 'human';
+        const n = ship.interior.crew.length + 1;
+        const c = addCrew(ship.interior, cls, rooms[Math.floor(run.rng() * rooms.length)] ?? 0, `${cls[0].toUpperCase()}${cls.slice(1)} ${n}`);
+        if (c) lines.push(`New crew member: ${c.name}`);
+        else lines.push('No room aboard for more crew');
+      }
+    } else if (e.kind === 'weapon' && e.name) {
+      const w = run.data.weapons.get(e.name);
+      if (!w) continue;
+      if (addWeapon(run, e.name)) lines.push(`New weapon: ${w.title}`);
+      else {
+        run.cargo.push(e.name);
+        lines.push(`New weapon (in cargo): ${w.title}`);
+      }
+    }
+  }
+  return lines;
+}
+
+/** @param {Run} run @param {string} name */
+export function addWeapon(run, name) {
+  const ship = run.ship;
+  const bp = run.data.weapons.get(name);
+  if (!bp || ship.weapons.length >= (ship.bp.weaponSlots || 4)) return false;
+  ship.weapons.push({ bp, powered: false, charge: 0, target: null, fireT: 0 });
+  return true;
+}
+
+/** @param {Run} run @param {number} i */
+export function unequipWeapon(run, i) {
+  const w = run.ship.weapons[i];
+  if (!w) return;
+  run.ship.weapons.splice(i, 1);
+  run.cargo.push(w.bp.name);
+  clampPower(run.ship);
+}
+
+/**
+ * Does the ship meet an event choice requirement? Checks systems (with level),
+ * weapons, crew species and blueprint lists of any of those.
+ * @param {Run} run @param {string} req @param {number} lvl
+ */
+export function meetsReq(run, req, lvl) {
+  const ship = run.ship;
+  const r = req.toLowerCase();
+  const sys = ship.systems.get(r);
+  if (sys) return sys.level >= lvl;
+  /** @type {Set<string>} */
+  const owned = new Set([
+    ...ship.weapons.map((w) => w.bp.name), ...run.cargo,
+    ...ship.interior.crew.map((c) => c.cls), ...ship.systems.keys(),
+  ].map((s) => s.toLowerCase()));
+  if (owned.has(r)) return true;
+  const list = run.data.lists.get(req);
+  if (list) return list.some((n) => owned.has(n.toLowerCase()));
+  return false;
+}
+
+/** @param {Run} run @param {string} name */
+export function upgradeCost(run, name) {
+  const s = run.ship.systems.get(name);
+  if (!s) return null;
+  const sbp = run.data.systemBPs.get(name);
+  const max = sbp?.maxPower ?? 8;
+  if (s.level >= max) return null;
+  return sbp?.upgradeCost[s.level - 1] ?? PRICES.systemFallback(s.level);
+}
+
+/** @param {Run} run @param {string} name */
+export function upgradeSystem(run, name) {
+  const cost = upgradeCost(run, name);
+  const s = run.ship.systems.get(name);
+  if (cost === null || !s || run.scrap < cost) return false;
+  run.scrap -= cost;
+  s.level += 1;
+  return true;
+}
+
+/** @param {Run} run */
+export function reactorCost(run) {
+  return PRICES.reactorBase + Math.max(0, run.ship.reactor - 8) * PRICES.reactorStep;
+}
+
+/** @param {Run} run */
+export function upgradeReactor(run) {
+  const cost = reactorCost(run);
+  if (run.scrap < cost || run.ship.reactor >= 25) return false;
+  run.scrap -= cost;
+  run.ship.reactor += 1;
+  return true;
+}
+
+/** Weapons for sale at a store beacon, picked once. @param {Run} run @param {Beacon} b */
+export function storeStock(run, b) {
+  if (!b.stock) {
+    const pool = [...run.data.weapons.values()].filter((w) => w.cost > 0 && w.rarity > 0);
+    const stock = [];
+    for (let k = 0; k < 3 && pool.length; k++) stock.push(pool.splice(Math.floor(run.rng() * pool.length), 1)[0].name);
+    b.stock = stock;
+  }
+  return b.stock;
+}
+
+/** @param {Run} run @param {'fuel' | 'missiles' | 'drones' | 'hull'} what */
+export function buySupply(run, what) {
+  const price = what === 'hull' ? PRICES.hullPoint : PRICES[what];
+  if (run.scrap < price) return false;
+  if (what === 'hull') {
+    if (run.ship.hull >= run.ship.maxHull) return false;
+    run.ship.hull += 1;
+  } else if (what === 'missiles') run.ship.missiles += 1;
+  else run[what] += 1;
+  run.scrap -= price;
+  return true;
+}
+
+/** @param {Run} run @param {Beacon} b @param {string} name */
+export function buyWeapon(run, b, name) {
+  const w = run.data.weapons.get(name);
+  if (!w || run.scrap < w.cost || !b.stock?.includes(name)) return false;
+  run.scrap -= w.cost;
+  b.stock = b.stock.filter((n) => n !== name);
+  if (!addWeapon(run, name)) run.cargo.push(name);
+  return true;
+}
+
+/** @param {Run} run @param {number} cargoIndex */
+export function sellCargo(run, cargoIndex) {
+  const name = run.cargo[cargoIndex];
+  const w = name ? run.data.weapons.get(name) : undefined;
+  if (!w) return false;
+  run.cargo.splice(cargoIndex, 1);
+  run.scrap += Math.floor(w.cost * PRICES.sellFraction);
+  return true;
+}

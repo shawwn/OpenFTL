@@ -114,3 +114,37 @@ select { display: block; width: 100%; margin-top: 4px; padding: 10px; border-rad
   .tabs { display: none; }
   #panel .row[data-tab] { display: flex !important; }
 }
+
+.secondary { display: block; width: 100%; margin: 6px 0; padding: 12px; border-radius: 12px; border: 1px solid var(--line);
+  background: #10162a; font-weight: 600; font-size: 16px; }
+.dim { color: var(--dim); }
+#run { position: fixed; inset: 0; display: flex; flex-direction: column; background: radial-gradient(ellipse at 30% 20%, #101a33, var(--bg));
+  padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.runhead #run-title { font-weight: 800; font-size: 17px; color: var(--accent); }
+#run-stats { font-size: 13px; color: var(--dim); display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 4px; }
+#run-stats b { color: var(--text); }
+#run-map { flex: 1; width: 100%; min-height: 0; }
+#run-map .lk { stroke: #2b3550; stroke-width: 3; }
+#run-map .lk.live { stroke: #5ee0c0; stroke-dasharray: 8 6; }
+#run-map .bc circle { fill: #3a4566; stroke: #8c96b8; stroke-width: 3; }
+#run-map .bc.seen circle { fill: #20283f; }
+#run-map .bc.reach circle { fill: #5ee0c0; stroke: #e6ffff; cursor: pointer; }
+#run-map .bc.here circle { fill: #ffd040; stroke: #fff; }
+#run-map .bc.exit circle { stroke: #ff9a3c; stroke-width: 5; }
+#run-map .bc circle.hit { fill: transparent; stroke: none; }
+#run-map text { fill: #e6ebff; font: bold 22px system-ui, sans-serif; text-anchor: middle; }
+.runbtns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.runbtns button:not(.link) { padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: #18203a; font-weight: 700; }
+.runbtns button.go { background: #ff9a3c; color: #2a1200; border: 0; }
+#modal { position: fixed; inset: 0; background: rgba(0,0,0,0.6); display: flex; align-items: center; justify-content: center;
+  padding: 16px; z-index: 20; }
+#modal .card { max-height: 90vh; overflow: auto; }
+.evtext { font-size: 16px; line-height: 1.5; user-select: text; -webkit-user-select: text; }
+.effects { color: var(--accent); padding-left: 18px; }
+.mbtns.choices { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: #18203a; font-size: 15px; }
+.shop { display: flex; flex-direction: column; gap: 6px; }
+.shoprow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #1a2238; }
+.shoprow button { min-width: 84px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #1f2a4a; font-weight: 700; }
+.shoprow button:disabled { opacity: 0.4; }
+#modal h3 { margin: 14px 0 6px; font-size: 15px; color: var(--dim); }

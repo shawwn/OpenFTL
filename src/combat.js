@@ -55,14 +55,18 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  * @param {Layout} layout
  * @param {'player' | 'enemy'} side
  * @param {() => number} rng
+ * @param {{sector?: number}} [opts]
  * @returns {Ship}
  */
-export function makeShip(data, bp, layout, side, rng) {
+export function makeShip(data, bp, layout, side, rng, opts = {}) {
+  // Estimate: enemies gain about three system levels every four sectors.
+  const boost = side === 'enemy' ? Math.floor((opts.sector ?? 0) * 0.75) : 0;
   /** @type {Map<string, Sys>} */
   const systems = new Map();
   for (const [name, s] of Object.entries(bp.systems)) {
     if (!s.start) continue;
-    systems.set(name, { name, level: Math.max(1, s.level), power: 0, damage: 0, ion: 0, ionT: 0, repairT: 0, room: s.room, img: s.img });
+    const level = Math.min(Math.max(s.max, s.level), Math.max(1, s.level) + (SUBSYSTEMS.has(name) ? 0 : boost));
+    systems.set(name, { name, level, power: 0, damage: 0, ion: 0, ionT: 0, repairT: 0, room: s.room, img: s.img });
   }
   /** @type {string[]} */
   let names = bp.weapons.filter((n) => data.weapons.has(n));
@@ -99,7 +103,7 @@ export function makeShip(data, bp, layout, side, rng) {
 
   /** @type {Ship} */
   const ship = {
-    side, bp, layout, hull: bp.health, maxHull: bp.health, reactor: bp.maxPower, systems, weapons, missiles,
+    side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
     shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);

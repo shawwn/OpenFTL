@@ -1,0 +1,356 @@
+// @ts-check
+// Screens for a run: the sector map, event dialogs, the store and the ship.
+
+import {
+  newRun, canJump, jump, nextSector, applyEffects, meetsReq, upgradeCost, upgradeSystem,
+  reactorCost, upgradeReactor, storeStock, buySupply, buyWeapon, sellCargo, unequipWeapon, addWeapon,
+  PRICES, SECTORS,
+} from './campaign.js';
+import { readEvent, rollReward } from './events.js';
+import { child } from './xml.js';
+import { autoPower } from './combat.js';
+
+/** @typedef {import('./campaign.js').Run} Run */
+/** @typedef {import('./xml.js').XNode} XNode */
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+const esc = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+
+/**
+ * @typedef {{
+ *   data: import('./data.js').GameData, events: import('./events.js').EventDB,
+ *   ship: import('./combat.js').Ship, rng: () => number,
+ *   fight: (blueprint: string, sector: number) => Promise<'hull' | 'crew' | 'lost'>,
+ *   restore: (ship: import('./combat.js').Ship) => void,
+ *   quit: () => void,
+ * }} Host
+ */
+
+/** @type {Run | null} */
+let run = null;
+/** @type {Host | null} */
+let host = null;
+let busy = false;
+
+/** @param {Host} h */
+export function startCampaign(h) {
+  host = h;
+  run = newRun(h.data, h.events, h.ship, h.rng);
+  $('run').hidden = false;
+  $('run-ship').onclick = () => shipScreen();
+  $('run-store').onclick = () => run && storeScreen(run.beacons[run.at]);
+  $('run-next').onclick = () => {
+    if (!run) return;
+    if (!nextSector(run)) return finish();
+    drawMap();
+    const b = run.beacons[run.at];
+    if (b.event) playEvent(b.event).catch(fail);
+  };
+  $('run-quit').onclick = () => {
+    if (confirm('Abandon this run?')) leave();
+  };
+  drawMap();
+  window.addEventListener('resize', () => run && !$('run').hidden && drawMap());
+  const b = run.beacons[run.at];
+  if (b.event) playEvent(b.event).catch(fail);
+}
+
+/** @param {unknown} e */
+function fail(e) {
+  busy = false;
+  window.dispatchEvent(new ErrorEvent('error', { error: e instanceof Error ? e : new Error(String(e)) }));
+}
+
+function leave() {
+  $('run').hidden = true;
+  closeModal();
+  run = null;
+  host?.quit();
+}
+
+// ------------------------------------------------------------ map
+
+function drawMap() {
+  if (!run) return;
+  const r = run;
+  const ship = r.ship;
+  $('run-title').textContent = `Sector ${r.sectorIndex + 1} of ${SECTORS}: ${r.sectorTitle}`;
+  $('run-stats').innerHTML = [
+    `Hull <b>${ship.hull}/${ship.maxHull}</b>`, `Fuel <b>${r.fuel}</b>`, `Scrap <b>${r.scrap}</b>`,
+    `Missiles <b>${ship.missiles}</b>`, `Drone parts <b>${r.drones}</b>`, `Crew <b>${ship.interior.crew.length}</b>`,
+  ].join(' ');
+  const here = r.beacons[r.at];
+  $('run-store').hidden = !here.store;
+  $('run-next').hidden = !here.exit;
+  $('run-next').textContent = r.sectorIndex + 1 >= SECTORS ? 'Finish the journey' : 'Jump to the next sector';
+  const svg = $('run-map');
+  // Sectors flow left to right in landscape and top to bottom in portrait.
+  const box = svg.getBoundingClientRect();
+  const tall = box.height > box.width;
+  const W = tall ? 600 : 1000, H = tall ? 1000 : 600;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const bx = (/** @type {{x: number, y: number}} */ b) => (tall ? 1 - b.y : b.x);
+  const by = (/** @type {{x: number, y: number}} */ b) => (tall ? b.x : b.y);
+  const px = (/** @type {number} */ x) => 40 + x * (W - 80);
+  const py = (/** @type {number} */ y) => 40 + y * (H - 80);
+  let out = '';
+  const drawn = new Set();
+  for (const [a, set] of r.links) {
+    for (const b of set) {
+      const k = a < b ? `${a}-${b}` : `${b}-${a}`;
+      if (drawn.has(k)) continue;
+      drawn.add(k);
+      const A = r.beacons[a], B = r.beacons[b];
+      const live = (a === r.at || b === r.at);
+      out += `<line x1="${px(bx(A))}" y1="${py(by(A))}" x2="${px(bx(B))}" y2="${py(by(B))}" class="lk${live ? ' live' : ''}"/>`;
+    }
+  }
+  for (const b of r.beacons) {
+    const reach = canJump(r, b.id);
+    const cls = ['bc', b.visited ? 'seen' : '', reach ? 'reach' : '', b.id === r.at ? 'here' : '', b.exit ? 'exit' : '', b.store && b.visited ? 'store' : ''].join(' ');
+    const cx = px(bx(b)), cy = py(by(b));
+    out += `<g class="${cls}" data-id="${b.id}"><circle cx="${cx}" cy="${cy}" r="${b.id === r.at ? 20 : 15}"/>`;
+    if (reach) out += `<circle class="hit" cx="${cx}" cy="${cy}" r="38"/>`;
+    if (b.exit) out += `<text x="${cx}" y="${cy - 26}">EXIT</text>`;
+    else if (b.store && b.visited) out += `<text x="${cx}" y="${cy - 26}">STORE</text>`;
+    out += '</g>';
+  }
+  svg.innerHTML = out;
+  for (const g of /** @type {NodeListOf<SVGGElement>} */ (svg.querySelectorAll('g.reach'))) {
+    g.addEventListener('click', () => doJump(Number(g.dataset.id)));
+  }
+  if (r.fuel <= 0 && !here.exit) {
+    $('run-hint').textContent = 'Out of fuel. Without fuel you are stranded.';
+  } else $('run-hint').textContent = 'Tap a highlighted beacon to jump there (1 fuel).';
+}
+
+/** @param {number} id */
+function doJump(id) {
+  if (!run || busy) return;
+  const res = jump(run, id);
+  if (!res) return;
+  host?.restore(run.ship);
+  drawMap();
+  if (res.first && res.beacon.event) playEvent(res.beacon.event).catch(fail);
+  else if (run.fuel <= 0 && !res.beacon.exit && !res.beacon.store) strandedCheck();
+}
+
+function strandedCheck() {
+  if (!run) return;
+  const anyFuel = run.fuel > 0 || run.beacons[run.at].store;
+  if (!anyFuel) {
+    run.over = 'lost';
+    modal('Stranded', '<p>Your fuel is gone and no help is coming. The run is over.</p>', [['Back to menu', leave]]);
+  }
+}
+
+// ------------------------------------------------------------ events
+
+/**
+ * Play an event chain, including any fight it starts.
+ * @param {XNode | string} start
+ */
+async function playEvent(start) {
+  if (!run || !host) return;
+  busy = true;
+  const r = run, h = host;
+  let node = r.events.resolve(start, r.rng);
+  /** @type {XNode | null} */
+  let shipDef = null;
+  let blueprint = '';
+  let hostile = false;
+  let store = false;
+  let guard = 0;
+  while (node && guard++ < 40) {
+    const out = readEvent(r.events, r.data, node, r.rng, (req, lvl) => meetsReq(r, req, lvl));
+    if (out.shipDef) { shipDef = out.shipDef; blueprint = out.shipBlueprint; }
+    if (out.hostile) hostile = true;
+    if (out.store || /STORE/i.test(node.attrs.name ?? '')) store = true;
+    const effects = [...out.effects];
+    if (out.rewardType) effects.push(...rollReward(out.rewardLevel, out.rewardType, r.sectorIndex, r.rng, r.data));
+    const lines = applyEffects(r, effects);
+    drawMap();
+    const choices = out.choices.length ? out.choices : [{ text: hostile && blueprint ? 'Battle stations!' : 'Continue...', node: null }];
+    const pick = await ask(out.text, lines, choices.map((c) => c.text));
+    const next = choices[pick].node;
+    node = next ? r.events.resolve(next, r.rng) : null;
+  }
+  closeModal();
+  if (hostile && blueprint) {
+    const result = await h.fight(blueprint, r.sectorIndex);
+    if (result === 'lost') {
+      run.over = 'lost';
+      busy = false;
+      modal('Game over', '<p>Your journey ends here.</p>', [['Back to menu', leave]]);
+      return;
+    }
+    h.restore(r.ship);
+    const after = shipDef ? child(shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(shipDef, 'destroyed') : null;
+    if (after) {
+      busy = false;
+      await playEvent(after);
+      return;
+    }
+    const lines = applyEffects(r, rollReward('MED', 'standard', r.sectorIndex, r.rng, r.data));
+    drawMap();
+    await ask(result === 'crew' ? 'The enemy crew is gone. You salvage what you can.' : 'The enemy ship breaks apart. You salvage what you can.', lines, ['Continue...']);
+    closeModal();
+  }
+  busy = false;
+  drawMap();
+  if (store) {
+    run.beacons[run.at].store = true;
+    drawMap();
+    storeScreen(run.beacons[run.at]);
+  } else strandedCheck();
+}
+
+/**
+ * Show text and choices; resolves with the chosen index.
+ * @param {string} text @param {string[]} lines @param {string[]} choices
+ * @returns {Promise<number>}
+ */
+function ask(text, lines, choices) {
+  return new Promise((resolve) => {
+    const body = `<p class="evtext">${esc(text || '...').replace(/\n/g, '<br>')}</p>` +
+      (lines.length ? `<ul class="effects">${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : '');
+    modal('', body, choices.map((c, i) => [`${choices.length > 1 ? `${i + 1}. ` : ''}${c}`, () => resolve(i)]), true);
+  });
+}
+
+// ------------------------------------------------------------ store
+
+/** @param {import('./campaign.js').Beacon} b */
+function storeScreen(b) {
+  if (!run) return;
+  const r = run;
+  const stock = storeStock(r, b);
+  const render = () => {
+    const ship = r.ship;
+    let html = `<p class="dim">Scrap: <b>${r.scrap}</b></p><div class="shop">`;
+    const row = (/** @type {string} */ label, /** @type {string} */ price, /** @type {string} */ act, ok = true) =>
+      `<div class="shoprow"><span>${label}</span><button data-act="${act}" ${ok ? '' : 'disabled'}>${price}</button></div>`;
+    html += row(`Fuel (have ${r.fuel})`, `${PRICES.fuel}`, 'fuel', r.scrap >= PRICES.fuel);
+    html += row(`Missiles (have ${ship.missiles})`, `${PRICES.missiles}`, 'missiles', r.scrap >= PRICES.missiles);
+    html += row(`Drone parts (have ${r.drones})`, `${PRICES.drones}`, 'drones', r.scrap >= PRICES.drones);
+    html += row(`Repair 1 hull (${ship.hull}/${ship.maxHull})`, `${PRICES.hullPoint}`, 'hull', r.scrap >= PRICES.hullPoint && ship.hull < ship.maxHull);
+    html += '</div><h3>Weapons</h3><div class="shop">';
+    for (const name of stock) {
+      const w = r.data.weapons.get(name);
+      if (!w) continue;
+      html += row(`${esc(w.title)} <small>${w.power}P, ${w.damage} dmg</small>`, `${w.cost}`, `w:${name}`, r.scrap >= w.cost);
+    }
+    if (!stock.length) html += '<p class="dim">Sold out.</p>';
+    html += '</div>';
+    if (r.cargo.length) {
+      html += '<h3>Sell from cargo</h3><div class="shop">';
+      r.cargo.forEach((n, i) => {
+        const w = r.data.weapons.get(n);
+        html += row(esc(w?.title ?? n), `+${Math.floor((w?.cost ?? 0) * PRICES.sellFraction)}`, `s:${i}`);
+      });
+      html += '</div>';
+    }
+    modal('Store', html, [['Done', () => { closeModal(); drawMap(); strandedCheck(); }]]);
+    for (const btn of /** @type {NodeListOf<HTMLButtonElement>} */ ($('modal').querySelectorAll('[data-act]'))) {
+      btn.onclick = () => {
+        const a = btn.dataset.act ?? '';
+        if (a.startsWith('w:')) buyWeapon(r, b, a.slice(2));
+        else if (a.startsWith('s:')) sellCargo(r, Number(a.slice(2)));
+        else buySupply(r, /** @type {any} */ (a));
+        drawMap();
+        render();
+      };
+    }
+  };
+  render();
+}
+
+// ------------------------------------------------------------ ship
+
+function shipScreen() {
+  if (!run) return;
+  const r = run;
+  const render = () => {
+    const ship = r.ship;
+    let html = `<p class="dim">Scrap: <b>${r.scrap}</b></p><h3>Systems</h3><div class="shop">`;
+    const rc = reactorCost(r);
+    html += `<div class="shoprow"><span>Reactor ${ship.reactor}</span><button data-up="reactor" ${r.scrap >= rc ? '' : 'disabled'}>+1 for ${rc}</button></div>`;
+    for (const s of ship.systems.values()) {
+      const c = upgradeCost(r, s.name);
+      html += `<div class="shoprow"><span>${esc(s.name)} ${s.level}</span>` +
+        (c === null ? '<button disabled>max</button>' : `<button data-up="${s.name}" ${r.scrap >= c ? '' : 'disabled'}>+1 for ${c}</button>`) + '</div>';
+    }
+    html += `</div><h3>Weapons (${ship.weapons.length}/${ship.bp.weaponSlots || 4} slots)</h3><div class="shop">`;
+    ship.weapons.forEach((w, i) => {
+      html += `<div class="shoprow"><span>${esc(w.bp.title)}</span><button data-un="${i}">Unequip</button></div>`;
+    });
+    html += '</div>';
+    if (r.cargo.length) {
+      html += '<h3>Cargo</h3><div class="shop">';
+      r.cargo.forEach((n, i) => {
+        const w = r.data.weapons.get(n);
+        const free = ship.weapons.length < (ship.bp.weaponSlots || 4);
+        html += `<div class="shoprow"><span>${esc(w?.title ?? n)}</span><button data-eq="${i}" ${free ? '' : 'disabled'}>Equip</button></div>`;
+      });
+      html += '</div>';
+    }
+    html += `<h3>Crew</h3><ul class="effects">${ship.interior.crew.map((c) => `<li>${esc(c.name)}: ${Math.round(c.hp)} hp</li>`).join('')}</ul>`;
+    modal('Ship', html, [['Done', () => { closeModal(); drawMap(); }]]);
+    const m = $('modal');
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-up]'))) {
+      b.onclick = () => {
+        if (b.dataset.up === 'reactor') upgradeReactor(r);
+        else upgradeSystem(r, b.dataset.up ?? '');
+        autoPower(r.ship);
+        drawMap();
+        render();
+      };
+    }
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-un]'))) {
+      b.onclick = () => { unequipWeapon(r, Number(b.dataset.un)); render(); };
+    }
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-eq]'))) {
+      b.onclick = () => {
+        const i = Number(b.dataset.eq);
+        const name = r.cargo[i];
+        if (name && addWeapon(r, name)) r.cargo.splice(i, 1);
+        autoPower(r.ship);
+        render();
+      };
+    }
+  };
+  render();
+}
+
+function finish() {
+  modal('Journey complete', `<p>You made it through all ${SECTORS} sectors.</p>`, [['Back to menu', leave]]);
+}
+
+// ------------------------------------------------------------ modal
+
+/**
+ * @param {string} title @param {string} html
+ * @param {[string, () => void][]} buttons @param {boolean} [choice]
+ */
+function modal(title, html, buttons, choice = false) {
+  const m = $('modal');
+  m.innerHTML = `<div class="card">${title ? `<h2>${esc(title)}</h2>` : ''}${html}<div class="mbtns${choice ? ' choices' : ''}"></div></div>`;
+  const box = /** @type {HTMLElement} */ (m.querySelector('.mbtns'));
+  for (const [label, fn] of buttons) {
+    const b = document.createElement('button');
+    b.className = choice ? 'choice' : 'primary';
+    b.textContent = label;
+    b.onclick = fn;
+    box.append(b);
+  }
+  m.hidden = false;
+}
+
+function closeModal() {
+  $('modal').hidden = true;
+}
+
+/** Called by the game loop to hide the map during a fight. @param {boolean} on */
+export function showRun(on) {
+  if (run) $('run').hidden = !on;
+}

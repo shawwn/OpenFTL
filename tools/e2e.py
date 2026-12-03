@@ -56,6 +56,43 @@ try:
                       art: {hull: !!p.art.hull, gun: !!p.art.weapons[0].img, proj: !!p.art.weapons[0].proj}}; }""")
             print(name, st)
             ctx.close()
+        # A short run: start event, a few jumps, any fights forced to a quick win.
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, has_touch=True)
+        page = ctx.new_page()
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+        page.goto("http://localhost:8765/index.html")
+        page.set_input_files("#file", [os.path.join(root, "test/fixtures/ftl.dat")])
+        page.wait_for_selector("#pick:not([hidden])", timeout=10000)
+        page.click("#start-run")
+        page.wait_for_selector("#modal:not([hidden])", timeout=10000)
+        page.screenshot(path=f"{root}/shots/run-event.png")
+        log = []
+        for step in range(14):
+            if page.is_visible("#game"):
+                page.wait_for_timeout(800)
+                if step == 2:
+                    page.screenshot(path=f"{root}/shots/run-fight.png")
+                page.evaluate("() => { const w = window.openftl.world; if (w) { w.ships[1].hull = 0; w.ships[1].dead = true; w.ships[1].lostBy = 'hull'; w.ships[1].deadT = 5; } }")
+                page.wait_for_timeout(400)
+                log.append("fight")
+                continue
+            if page.is_visible("#modal"):
+                txt = page.inner_text("#modal .card")[:60].replace("\n", " ")
+                log.append("modal:" + txt)
+                btns = page.locator("#modal button.choice, #modal .mbtns button")
+                btns.first.click()
+                page.wait_for_timeout(200)
+                continue
+            reach = page.locator("#run-map g.reach")
+            if reach.count():
+                reach.first.dispatch_event("click")
+                log.append("jump")
+                page.wait_for_timeout(300)
+        page.screenshot(path=f"{root}/shots/run-map.png")
+        print("run log:", log)
+        print("run stats:", page.inner_text("#run-stats"))
+        ctx.close()
         b.close()
 finally:
     srv.terminate()

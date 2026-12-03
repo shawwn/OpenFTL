@@ -27,7 +27,7 @@ BLUEPRINTS = """
   <title id="test_laser_title"/>
   <short>Pulse Pair</short>
   <damage>1</damage><shots>2</shots><sp>0</sp>
-  <cooldown>6</cooldown><power>1</power>
+  <cooldown>6</cooldown><power>1</power><cost>40</cost><rarity>1</rarity>
   <image>test_bolt</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
@@ -36,14 +36,14 @@ BLUEPRINTS = """
   <title>Test Rocket</title><short>Rocket</short>
   <damage>2</damage><missiles>1</missiles><shots>1</shots><sp>5</sp>
   <fireChance>5</fireChance><breachChance>5</breachChance>
-  <cooldown>9</cooldown><power>1</power>
+  <cooldown>9</cooldown><power>1</power><cost>30</cost><rarity>1</rarity>
   <image>test_rocket</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
 <weaponBlueprint name="TEST_BEAM">
   <type>BEAM</type>
   <title>Test Lance</title><short>Lance</short>
-  <damage>2</damage><sp>0</sp><cooldown>11</cooldown><power>2</power>
+  <damage>2</damage><sp>0</sp><cooldown>11</cooldown><power>2</power><cost>55</cost><rarity>2</rarity>
   <image>test_bolt</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
@@ -55,6 +55,10 @@ BLUEPRINTS = """
   <image>test_bolt</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
+<systemBlueprint name="shields">
+  <type>shields</type><maxPower>8</maxPower>
+  <upgradeCost><level>20</level><level>30</level><level>40</level><level>50</level></upgradeCost>
+</systemBlueprint>
 <blueprintList name="TEST_ENEMY_WEAPONS">
   <name>TEST_LASER</name><name>TEST_ION</name><name>TEST_MISSILE</name>
 </blueprintList>
@@ -97,6 +101,7 @@ AUTO = """
   <health amount="12"/>
   <maxPower amount="7"/>
 </shipBlueprint>
+<blueprintList name="TEST_ENEMY_SHIPS"><name>TEST_RAIDER</name></blueprintList>
 <shipBlueprint name="TEST_BOSS_IGNORED" layout="raider" img="raider">
   <systemList><weapons power="2" room="3"/></systemList>
   <health amount="99"/><maxPower amount="9"/>
@@ -120,6 +125,53 @@ ANIMS = """
 """
 
 TEXT = '<text name="test_laser_title">Pulse Pair Mk I</text>\n'
+
+# Original placeholder events and sectors, in the game's event format.
+SECTORS = """
+<sectorDescription name="STANDARD_SPACE" minSector="0" unique="false">
+  <nameList><name>Test Reach</name></nameList>
+  <startEvent>TEST_START</startEvent>
+  <event name="TEST_HOSTILE" min="4" max="6"/>
+  <event name="TEST_STORE" min="1" max="1"/>
+  <event name="TEST_CACHE" min="2" max="3"/>
+</sectorDescription>
+<sectorDescription name="TEST_SECTOR_B" minSector="1" unique="false">
+  <nameList><name>Test Drift</name></nameList>
+  <startEvent>TEST_START</startEvent>
+  <event name="TEST_HOSTILE" min="6" max="8"/>
+  <event name="TEST_CACHE" min="1" max="2"/>
+</sectorDescription>
+"""
+
+EVENTS = """
+<event name="TEST_START"><text>Placeholder start beacon. Systems nominal.</text></event>
+<textList name="TEST_TEXTS">
+  <text>A placeholder raider moves to intercept.</text>
+  <text>A second placeholder hostile powers its weapons.</text>
+</textList>
+<eventList name="TEST_HOSTILE">
+  <event><text load="TEST_TEXTS"/><ship load="TEST_RAIDER_SHIP" hostile="true"/></event>
+</eventList>
+<event name="TEST_STORE"><text>A placeholder trading post.</text><store/></event>
+<event name="TEST_CACHE">
+  <text>A placeholder crate drifts nearby.</text>
+  <choice><text>Open it.</text>
+    <event><text>Placeholder supplies.</text><autoReward level="MED">standard</autoReward>
+      <item_modify><item type="fuel" min="1" max="2"/></item_modify></event>
+  </choice>
+  <choice req="engines" lvl="2"><text>(Engines) Chase the crate.</text><event load="TEST_CHASE"/></choice>
+  <choice req="cloaking"><text>Choice that needs a missing system.</text><event/></choice>
+  <choice><text>Leave it.</text><event/></choice>
+</event>
+<event name="TEST_CHASE"><text>Placeholder chase result.</text><weapon name="TEST_BEAM"/><crewMember amount="1" class="human"/></event>
+"""
+
+EVENT_SHIPS = """
+<ship name="TEST_RAIDER_SHIP" auto_blueprint="TEST_ENEMY_SHIPS">
+  <destroyed><text>Placeholder wreckage.</text><autoReward level="LOW">scrap_only</autoReward></destroyed>
+  <deadCrew><text>Placeholder empty ship.</text><autoReward level="HIGH">standard</autoReward></deadCrew>
+</ship>
+"""
 
 # Player ship: a 6 x 3 tile arrangement. Rooms: id x y w h.
 TESTBED_ROOMS = [(0, 6, 1, 1, 1), (1, 4, 0, 2, 1), (2, 0, 1, 2, 1), (3, 4, 2, 2, 1),
@@ -189,6 +241,9 @@ def files():
         "data/autoBlueprints.xml": AUTO,
         "data/animations.xml": ANIMS,
         "data/text_blueprints.xml": TEXT,
+        "data/sector_data.xml": SECTORS,
+        "data/events.xml": EVENTS,
+        "data/events_ships.xml": EVENT_SHIPS,
         "data/testbed.txt": layout_txt(TESTBED_ROOMS, TESTBED_DOORS, (190, 110, 0, 0)),
         "data/testbed.xml": layout_xml((-40, -15, 330, 170), [(250, 20, True), (250, 150, True), (120, 10, True)]),
         "data/raider.txt": layout_txt(RAIDER_ROOMS, RAIDER_DOORS, (100, 150, 0, 0)),

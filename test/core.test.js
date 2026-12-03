@@ -181,3 +181,71 @@ test('losing every crew member ends the fight', async () => {
   assert.ok(e.dead);
   assert.equal(e.lostBy, 'crew');
 });
+
+import { EventDB, readEvent, rollReward } from '../src/events.js';
+import {
+  newRun, jump, canJump, applyEffects, meetsReq, upgradeSystem, upgradeCost, buySupply, storeStock, nextSector,
+} from '../src/campaign.js';
+
+async function runSetup(seed = 11) {
+  const { d, p } = await setup(seed);
+  const ev = await EventDB.load(d);
+  let s = seed;
+  const rng = () => ((s = (s * 48271) % 2147483647) / 2147483647);
+  return { d, ev, run: newRun(d, ev, p, rng), rng };
+}
+
+test('event data loads: events, lists, text lists, ships, sectors', async () => {
+  const { ev } = await runSetup();
+  assert.ok(ev.events.has('TEST_CACHE'));
+  assert.ok(ev.lists.has('TEST_HOSTILE'));
+  assert.equal(ev.textLists.get('TEST_TEXTS').length, 2);
+  assert.ok(ev.ships.has('TEST_RAIDER_SHIP'));
+  assert.equal(ev.sectors.length, 2);
+});
+
+test('events resolve lists, choices honor requirements, ships resolve', async () => {
+  const { d, ev, run, rng } = await runSetup();
+  const cache = readEvent(ev, d, ev.resolve('TEST_CACHE', rng), rng, (r, l) => meetsReq(run, r, l));
+  assert.deepEqual(cache.choices.map((c) => c.text), ['Open it.', '(Engines) Chase the crate.', 'Leave it.']);
+  const hostile = readEvent(ev, d, ev.resolve('TEST_HOSTILE', rng), rng, () => true);
+  assert.ok(hostile.hostile);
+  assert.equal(hostile.shipBlueprint, 'TEST_RAIDER');
+  assert.match(hostile.text, /placeholder/i);
+  const chase = readEvent(ev, d, ev.resolve('TEST_CHASE', rng), rng, () => true);
+  const lines = applyEffects(run, chase.effects);
+  assert.equal(run.ship.weapons.length, 4);
+  assert.equal(run.ship.interior.crew.length, 4);
+  assert.equal(lines.length, 2);
+  assert.ok(rollReward('HIGH', 'scrap_only', 3, rng, d)[0].amount > 0);
+});
+
+test('sector map is connected and jumps cost fuel', async () => {
+  const { run } = await runSetup();
+  assert.equal(run.sectorTitle, 'Test Reach');
+  assert.ok(run.beacons.length >= 18);
+  const seen = new Set([run.at]);
+  const q = [run.at];
+  while (q.length) for (const n of run.links.get(q.shift())) if (!seen.has(n)) { seen.add(n); q.push(n); }
+  assert.equal(seen.size, run.beacons.length);
+  assert.ok(run.beacons.some((b) => b.store));
+  const next = [...run.links.get(run.at)][0];
+  assert.ok(canJump(run, next));
+  const fuel = run.fuel;
+  jump(run, next);
+  assert.equal(run.fuel, fuel - 1);
+  assert.ok(nextSector(run));
+  assert.ok(['Test Reach', 'Test Drift'].includes(run.sectorTitle));
+  assert.equal(run.sectorIndex, 1);
+});
+
+test('upgrades and store purchases spend scrap', async () => {
+  const { run } = await runSetup();
+  run.scrap = 100;
+  assert.equal(upgradeCost(run, 'shields'), 30);
+  assert.ok(upgradeSystem(run, 'shields'));
+  assert.equal(run.ship.systems.get('shields').level, 3);
+  assert.equal(run.scrap, 70);
+  assert.ok(buySupply(run, 'fuel'));
+  assert.equal(storeStock(run, run.beacons[0]).length, 3);
+});

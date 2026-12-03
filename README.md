@@ -11,7 +11,7 @@ OpenFTL contains **no game content**. It plays using the data file from your own
    * Older versions: `data.dat` and `resource.dat`
 2. On iPhone, copy the file(s) into iCloud Drive or the Files app.
 3. Open the page, tap **Choose your data file**, and pick the file(s). The page remembers them in this browser for next time, where storage allows.
-4. Pick your ship and an opponent, then **Launch**.
+4. Pick your ship, then **Start a run** (the full journey) or **Quick battle** (one fight against the opponent you pick).
 
 ### Controls
 
@@ -36,7 +36,9 @@ This is the first playable slice: one ship against one enemy.
 * Oxygen per room, doors and airlocks, fire that spreads and burns systems, hull breaches
 * Enemy AI (power, targeting, and crew damage control), victory by destroying the ship or its crew, defeat, and chaining fights
 
-Not yet: crew boarding and hand to hand fighting, drones, sensors, the sector map, events, stores, sound and music.
+* Runs: eight sectors of beacons built from your sector data, fuel and scrap, events with choices and requirements (including blue options), event ships with their own outcomes when destroyed or when their crew dies, rewards, stores, system and reactor upgrades, and weapon cargo
+
+Not yet: the pursuing fleet, environments (asteroids, nebulas, suns), surrender offers, crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, crew skills, saving a run, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 
@@ -55,6 +57,9 @@ Source layout:
 | `src/combat.js` | Combat simulation |
 | `src/interior.js` | Crew, doors, oxygen, fire and breaches |
 | `src/ai.js` | Enemy captain |
+| `src/events.js` | Reads and plays events, event ships and sector descriptions |
+| `src/campaign.js` | Runs: sector maps, fuel and scrap, rewards, stores and upgrades |
+| `src/campaign-ui.js` | Map, event, store and ship screens |
 | `src/render.js` | Canvas drawing |
 | `src/main.js` | Setup screen, controls and game loop |
 

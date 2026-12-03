@@ -29,7 +29,8 @@
     <div id="pick" hidden>
       <label>Your ship <select id="player-ship"></select></label>
       <label>Opponent <select id="enemy-ship"></select></label>
-      <button id="start" class="primary">Launch</button>
+      <button id="start-run" class="primary">Start a run</button>
+      <button id="start" class="secondary">Quick battle</button>
     </div>
     <pre id="error" hidden></pre>
   </div>
@@ -70,6 +71,21 @@
     </div>
   </div>
 </div>
+<div id="run" hidden>
+  <div class="runhead">
+    <div id="run-title"></div>
+    <div id="run-stats"></div>
+  </div>
+  <svg id="run-map" viewBox="0 0 1000 600" preserveAspectRatio="xMidYMid meet"></svg>
+  <p id="run-hint" class="dim"></p>
+  <div class="runbtns">
+    <button id="run-ship">Ship</button>
+    <button id="run-store" hidden>Store</button>
+    <button id="run-next" class="go" hidden></button>
+    <button id="run-quit" class="link">Abandon run</button>
+  </div>
+</div>
+<div id="modal" hidden></div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

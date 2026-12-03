@@ -10,6 +10,8 @@ import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT } from './render.js'
 import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom } from './interior.js';
 import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
+import { EventDB } from './events.js';
+import { startCampaign, showRun } from './campaign-ui.js';
 
 /** @typedef {import('./combat.js').World} World */
 /** @typedef {import('./combat.js').Ship} Ship */
@@ -18,6 +20,10 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 
 /** @type {GameData | null} */
 let data = null;
+/** @type {EventDB | null} */
+let events = null;
+/** @type {((r: 'hull' | 'crew' | 'lost') => void) | null} set while a run's fight is on */
+let fightDone = null;
 /** @type {World | null} */
 let world = null;
 let paused = false;
@@ -58,8 +64,10 @@ async function loadData(files, remember) {
     status.textContent = 'Opening ' + files.map((f) => f.name).join(' and ') + '...';
     const archive = await openArchives(files.map((f) => f.blob));
     data = await GameData.load(archive, (m) => (status.textContent = m + '...'));
+    status.textContent = 'Reading events...';
+    events = await EventDB.load(data);
     const n = data.playerShips().length;
-    status.textContent = `Loaded ${data.ships.size} ships and ${data.weapons.size} weapons.`;
+    status.textContent = `Loaded ${data.ships.size} ships, ${data.weapons.size} weapons and ${events.events.size + events.lists.size} events.`;
     if (!n) throw new Error('No player ships found in this data.');
     fillPickers();
     $('pick').hidden = false;
@@ -98,6 +106,53 @@ function fillPickers() {
 })();
 
 $('start').addEventListener('click', () => startBattle().catch(showError));
+$('start-run').addEventListener('click', () => startRun().catch(showError));
+
+async function newPlayerShip(/** @type {() => number} */ rng) {
+  if (!data) throw new Error('Load your data first.');
+  const pbp = data.ships.get(/** @type {HTMLSelectElement} */ ($('player-ship')).value);
+  if (!pbp) throw new Error('Pick a ship first.');
+  const play = await data.layout(pbp.layout);
+  if (!play) throw new Error(`Could not read the layout for ${pbp.name}.`);
+  const player = makeShip(data, pbp, play, 'player', rng);
+  await loadShipArt(data, player);
+  return player;
+}
+
+async function startRun() {
+  if (!data || !events) return;
+  const rng = mulberry32((Date.now() ^ 0xc0ffee) >>> 0);
+  const player = await newPlayerShip(rng);
+  $('setup').hidden = true;
+  const d = data, ev = events;
+  startCampaign({
+    data: d, events: ev, ship: player, rng,
+    fight: async (blueprint, sector) => {
+      const bp = d.ships.get(blueprint);
+      const lay = bp ? await d.layout(bp.layout) : null;
+      if (!bp || !lay || !lay.rooms.length) return 'hull'; // unreadable ship: treat as a won fight
+      const enemy = makeShip(d, bp, lay, 'enemy', rng, { sector });
+      await loadShipArt(d, enemy);
+      showRun(false);
+      beginWorld(player, enemy, rng);
+      return new Promise((resolve) => {
+        fightDone = (r) => {
+          fightDone = null;
+          $('game').hidden = true;
+          world = null;
+          showRun(true);
+          resolve(r);
+        };
+      });
+    },
+    restore: (ship) => repairBetweenFights(ship),
+    quit: () => {
+      world = null;
+      $('game').hidden = true;
+      $('setup').hidden = false;
+    },
+  });
+}
 
 /** Seeded generator so a fight can be replayed while debugging. @param {number} seed */
 function mulberry32(seed) {
@@ -115,15 +170,7 @@ async function startBattle(keep = null) {
   const rng = mulberry32((Date.now() ^ 0x5eed) >>> 0);
   const status = $('status');
   status.textContent = 'Preparing ships...';
-  let player = keep;
-  if (!player) {
-    const pbp = data.ships.get(/** @type {HTMLSelectElement} */ ($('player-ship')).value);
-    if (!pbp) throw new Error('Pick a ship first.');
-    const play = await data.layout(pbp.layout);
-    if (!play) throw new Error(`Could not read the layout for ${pbp.name}.`);
-    player = makeShip(data, pbp, play, 'player', rng);
-    await loadShipArt(data, player);
-  }
+  const player = keep ?? await newPlayerShip(rng);
   const wanted = /** @type {HTMLSelectElement} */ ($('enemy-ship')).value;
   const pool = wanted ? [data.ships.get(wanted)] : shuffle(data.enemyShips(), rng);
   let enemy = null;
@@ -137,14 +184,22 @@ async function startBattle(keep = null) {
   }
   if (!enemy) throw new Error('Could not find an opponent ship with a readable layout and weapons.');
   await loadShipArt(data, enemy);
+  beginWorld(player, enemy, rng);
+  status.textContent = '';
+}
+
+/** @param {Ship} player @param {Ship} enemy @param {() => number} rng */
+function beginWorld(player, enemy, rng) {
   world = makeWorld(player, enemy, rng);
   selected = null;
+  selectedCrew = null;
   paused = false;
+  ended = false;
+  for (const w of player.weapons) w.target = null;
   buildPanel();
   $('setup').hidden = true;
   $('game').hidden = false;
   $('overlay').hidden = true;
-  status.textContent = '';
   resize();
 }
 
@@ -486,6 +541,12 @@ function frame(/** @type {number} */ now) {
     selectedCrew = null;
     ended = true;
     const keep = player;
+    if (fightDone) {
+      const done = fightDone;
+      if (player.dead) done('lost');
+      else done(enemy.lostBy === 'crew' ? 'crew' : 'hull');
+      return;
+    }
     if (player.dead) {
       showOverlay('Ship lost', player.lostBy === 'crew' ? 'Your whole crew was lost.' : 'Your ship was destroyed.', [
         ['Try again', async () => { ended = false; await startBattle(); }],
