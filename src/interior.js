@@ -36,6 +36,28 @@ export const INTERIOR = {
 export const RACE_COMBAT = { mantis: 2, engi: 0.5 };
 
 /**
+ * Species traits by crew blueprint name, from community measurements and the
+ * game wiki: health, walking speed relative to a human, repair speed, fire
+ * immunity. Species not listed behave like humans.
+ */
+export const SPECIES = {
+  human: { hp: 100, speed: 1, repair: 1 },
+  engi: { hp: 100, speed: 1, repair: 2 },
+  slug: { hp: 100, speed: 1, repair: 1 },
+  energy: { hp: 70, speed: 1, repair: 1 },        // Zoltan
+  mantis: { hp: 100, speed: 1.18, repair: 1 },
+  rock: { hp: 150, speed: 0.51, repair: 1, fireproof: true },
+  crystal: { hp: 125, speed: 0.81, repair: 1 },
+  anaerobic: { hp: 100, speed: 0.85, repair: 1 }, // Lanius
+};
+
+/** @param {string} cls */
+export function species(cls) {
+  return /** @type {{hp: number, speed: number, repair: number, fireproof?: boolean}} */ (
+    /** @type {any} */ (SPECIES)[cls] ?? SPECIES.human);
+}
+
+/**
  * @typedef {{i: number, room: number, tx: number, ty: number, n: number[]}} Tile
  * @typedef {{x: number, y: number, a: number, b: number, vertical: boolean, open: boolean, hold: number, t1: number, t2: number}} DoorState
  * @typedef {{
@@ -180,9 +202,10 @@ export function addCrew(it, cls, room, name, team = 'player') {
   const tile = freeTile(it, room, null) ?? it.tiles.find((t) => !it.crew.some((c) => destTile(c) === t.i))?.i;
   if (tile === undefined) return null;
   const p = tileCenter(it, tile);
+  const sp = species(cls);
   /** @type {CrewMember} */
   const c = {
-    id: it.nextCrewId++, cls, name, hp: INTERIOR.crewHp, maxHp: INTERIOR.crewHp,
+    id: it.nextCrewId++, cls, name, hp: sp.hp, maxHp: sp.hp,
     tile, x: p.x, y: p.y, path: [], home: room, busy: '', xp: { pilot: 0, engines: 0, shields: 0 }, team,
   };
   it.crew.push(c);
@@ -275,7 +298,7 @@ export function stepInterior(ship, dt, rng, hooks) {
     const goal = tileCenter(it, next);
     const dx = goal.x - c.x, dy = goal.y - c.y;
     const dist = Math.hypot(dx, dy);
-    const stepLen = INTERIOR.crewSpeed * TILE * dt;
+    const stepLen = INTERIOR.crewSpeed * species(c.cls).speed * TILE * dt;
     const d = doorBetween(it, c.tile, next);
     if (d) d.hold = INTERIOR.doorHoldSec;
     if (dist <= stepLen) {
@@ -370,7 +393,7 @@ export function stepInterior(ship, dt, rng, hooks) {
   for (const c of it.crew) {
     c.busy = '';
     const room = crewRoom(it, c);
-    if (it.fires.has(c.tile)) c.hp -= INTERIOR.fireCrewDps * dt;
+    if (it.fires.has(c.tile) && !species(c.cls).fireproof) c.hp -= INTERIOR.fireCrewDps * dt;
     if ((it.o2.get(room) ?? 100) < INTERIOR.suffocateBelow) c.hp -= INTERIOR.suffocateDps * dt;
     if (c.team === hooks.owner && room === hooks.medbayRoom && hooks.medbayPower > 0) {
       c.hp = Math.min(c.maxHp, c.hp + INTERIOR.medbayHealPerPower * hooks.medbayPower * dt);
@@ -388,7 +411,7 @@ export function stepInterior(ship, dt, rng, hooks) {
     const tiles = it.roomTiles.get(room) ?? [];
     const fire = tiles.find((t) => it.fires.has(t));
     if (fire !== undefined) {
-      const left = (it.fires.get(fire) ?? 0) - INTERIOR.fireFightRate * dt;
+      const left = (it.fires.get(fire) ?? 0) - INTERIOR.fireFightRate * species(c.cls).repair * dt;
       if (left <= 0) it.fires.delete(fire);
       else it.fires.set(fire, left);
       c.busy = 'fire';
@@ -396,13 +419,13 @@ export function stepInterior(ship, dt, rng, hooks) {
     }
     const breach = tiles.find((t) => it.breaches.has(t));
     if (breach !== undefined) {
-      const left = (it.breaches.get(breach) ?? 0) - INTERIOR.breachRepairRate * dt;
+      const left = (it.breaches.get(breach) ?? 0) - INTERIOR.breachRepairRate * species(c.cls).repair * dt;
       if (left <= 0) it.breaches.delete(breach);
       else it.breaches.set(breach, left);
       c.busy = 'breach';
       continue;
     }
-    if (hooks.repairSystem(room, dt / INTERIOR.repairSec)) c.busy = 'repair';
+    if (hooks.repairSystem(room, (dt * species(c.cls).repair) / INTERIOR.repairSec)) c.busy = 'repair';
   }
   const before = it.crew.length;
   it.crew = it.crew.filter((c) => c.hp > 0);

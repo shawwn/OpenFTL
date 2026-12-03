@@ -580,3 +580,18 @@ test('augments: starting augments, documented bonuses, store and selling', async
   assert.equal(run.ship.augs.length, 1);
   assert.ok(d.augs.get('AUTO_COOLDOWN').stackable);
 });
+
+test('species: health, speed, repair and fire immunity', async () => {
+  const { p, world } = await setup(81);
+  const { addCrew, species } = await import('../src/interior.js');
+  const it = p.interior;
+  const rock = addCrew(it, 'rock', p.systems.get('medbay').room, 'Rocky');
+  assert.equal(rock.maxHp, 150);
+  assert.equal(species('energy').hp, 70);
+  assert.equal(species('engi').repair, 2);
+  // Rock does not burn.
+  it.fires.set(rock.tile, 100);
+  p.systems.get('medbay').power = 0;
+  tick(world, 1);
+  assert.equal(rock.hp, 150);
+});

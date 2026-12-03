@@ -104,7 +104,10 @@ function drawDrones(ctx, world) {
 
 /** @param {GameData} data @param {string} cls */
 export async function ensureCrewArt(data, cls) {
-  if (!crewArt.has(cls)) crewArt.set(cls, await data.image(data.findPath([`img/people/${cls}_base.png`])));
+  // Most species' sprites share the blueprint name; the slug's uses another.
+  const alias = { slug: 'jelly' }[cls];
+  const paths = [`img/people/${cls}_base.png`, ...(alias ? [`img/people/${alias}_base.png`] : [])];
+  if (!crewArt.has(cls)) crewArt.set(cls, await data.image(data.findPath(paths)));
 }
 
 /** Ship bounds in its own pixel space. @param {Ship} ship */

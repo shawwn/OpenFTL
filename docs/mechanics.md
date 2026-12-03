@@ -90,3 +90,10 @@ Augments (names, titles, prices, stacking and slots come from the augment bluepr
 * game: each Shield Charge Booster (SHIELD_RECHARGE) adds 15% shield recharge rate, stacking additively.
 * game: FTL Recharge Boosters (FTL_BOOSTER) multiply FTL charge time by 0.8, 0.67 and 0.57 for one, two and three.
 * Other augments can be owned and sold but their effects are not modeled yet. A ship holds 3 augments.
+
+Crew species (by crew blueprint name):
+
+* Health: Rock 150, Crystal 125, Zoltan (`energy`) 70, others 100.
+* Walking speed relative to a human, from community measurements: Mantis 1.18, Crystal 0.81, Lanius (`anaerobic`) 0.85, Rock 0.51.
+* Engi repair, fight fires and patch breaches twice as fast; Rock are immune to fire.
+* Not modeled yet: Zoltan powering systems, Lanius draining oxygen and needing none, Slug sensing crew, Crystal lockdown, and suffocation differences.
