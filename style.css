@@ -152,3 +152,5 @@ button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; borde
 #hud .mid { display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .pause.jump { font-size: 12px; padding: 6px 12px; pointer-events: auto; color: var(--dim); }
 .pause.jump.ready { background: #ff9a3c; color: #2a1200; border: 0; }
+#run-map rect.fleet { fill: rgba(255, 60, 60, 0.18); }
+#run-map .bc.taken circle { stroke: #ff5050; }

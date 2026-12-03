@@ -19,6 +19,11 @@ export const PRICES = {
 
 export const SECTORS = 8;
 
+// The pursuing fleet moves only when the player jumps, starts moving after a
+// few jumps, and turns beacons it passes into hard fights that pay only fuel.
+// Its speed in map units is an estimate.
+export const FLEET = { start: -0.3, step: 0.1, fuelReward: 1, sectorBonus: 2 };
+
 /**
  * @typedef {{id: number, x: number, y: number, event: string, visited: boolean, start: boolean, exit: boolean,
  *   store: boolean, stock: string[] | null}} Beacon
@@ -27,6 +32,7 @@ export const SECTORS = 8;
  *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
  *   beacons: Beacon[], links: Map<number, Set<number>>, at: number,
  *   fuel: number, scrap: number, drones: number, cargo: string[], over: '' | 'won' | 'lost',
+ *   fleetX: number,
  * }} Run
  */
 
@@ -36,6 +42,7 @@ export function newRun(data, events, ship, rng) {
   const run = {
     data, events, ship, rng, sectorIndex: 0, sectorTitle: '', usedSectors: new Set(),
     beacons: [], links: new Map(), at: 0, fuel: 16, scrap: 30, drones: 2, cargo: [], over: '',
+    fleetX: FLEET.start,
   };
   generateSector(run);
   return run;
@@ -118,6 +125,7 @@ export function generateSector(run) {
     b.store = /STORE/i.test(b.event);
   }
   start.visited = true;
+  run.fleetX = FLEET.start;
   run.beacons = beacons;
   run.links = links;
   run.at = start.id;
@@ -141,11 +149,26 @@ export function canJump(run, id) {
 export function jump(run, id) {
   if (!canJump(run, id)) return null;
   run.fuel -= 1;
+  run.fleetX += FLEET.step;
   run.at = id;
   const b = run.beacons[id];
   const first = !b.visited;
   b.visited = true;
-  return { beacon: b, first };
+  return { beacon: b, first, fleet: overtaken(run, b) };
+}
+
+/** Has the fleet reached this beacon? @param {Run} run @param {Beacon} b */
+export function overtaken(run, b) {
+  return b.x < run.fleetX;
+}
+
+/** The toughest ordinary enemy the data offers. @param {Run} run */
+export function fleetShip(run) {
+  const ships = run.data.enemyShips();
+  const score = (/** @type {import('./data.js').ShipBP} */ s) => s.health + (s.systems.weapons?.level ?? 0) * 3 + (s.systems.shields?.level ?? 0) * 2;
+  const sorted = [...ships].sort((a, b) => score(b) - score(a));
+  const top = sorted.slice(0, Math.max(1, Math.ceil(sorted.length / 5)));
+  return top[Math.floor(run.rng() * top.length)]?.name ?? '';
 }
 
 /** @param {Run} run */

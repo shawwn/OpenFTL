@@ -40,7 +40,9 @@ This is the first playable slice: one ship against one enemy.
 
 * In a run: the FTL drive charges during fights (someone must be in the piloting room), so you can jump away; enemies can offer to surrender; the run is saved between beacons and can be continued later in the same browser
 
-Not yet: the pursuing fleet, environments (asteroids, nebulas, suns), crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
+* The pursuing fleet: it moves only when you jump, and beacons it reaches become hard fights that pay only fuel
+
+Not yet: environments (asteroids, nebulas, suns), crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

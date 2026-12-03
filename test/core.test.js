@@ -310,3 +310,18 @@ test('reactor prices follow the level brackets', async () => {
   run.ship.reactor = 10;
   assert.equal(reactorCost(run), 25);
 });
+
+test('the pursuing fleet advances only on jumps and overtakes beacons', async () => {
+  const { run } = await runSetup();
+  const { FLEET, overtaken, fleetShip } = await import('../src/campaign.js');
+  assert.equal(run.fleetX, FLEET.start);
+  const startBeacon = run.beacons[run.at];
+  run.fuel = 50;
+  for (let k = 0; k < 6; k++) {
+    const next = [...run.links.get(run.at)][0];
+    jump(run, next);
+  }
+  assert.ok(Math.abs(run.fleetX - (FLEET.start + 6 * FLEET.step)) < 1e-9);
+  assert.ok(overtaken(run, startBeacon));
+  assert.equal(fleetShip(run), 'TEST_RAIDER');
+});

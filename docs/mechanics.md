@@ -35,3 +35,6 @@ Runs (estimates unless noted):
 * The first sector uses the `STANDARD_SPACE` sector description, as in the game; later sectors pick any eligible description, and unique ones appear once.
 * Each sector description entry adds between its min and max copies of an event; leftover beacons are empty.
 * Map shape, starting fuel (16), scrap (30), store prices, reward amounts, upgrade costs when the data has none, and enemy scaling by sector are this engine's own choices.
+* The pursuing fleet moves only when the player jumps, starts a few jumps in, and beacons it reaches become
+  fights against a strong warship that pay 1 fuel. Its speed per jump and the choice of warship (the toughest
+  ordinary enemies in the data, two sectors stronger) are estimates.

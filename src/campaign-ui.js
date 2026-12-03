@@ -4,7 +4,7 @@
 import {
   newRun, canJump, jump, nextSector, applyEffects, meetsReq, upgradeCost, upgradeSystem,
   reactorCost, upgradeReactor, storeStock, buySupply, buyWeapon, sellCargo, unequipWeapon, addWeapon,
-  PRICES, SECTORS,
+  PRICES, SECTORS, FLEET, overtaken, fleetShip,
 } from './campaign.js';
 import { readEvent, rollReward } from './events.js';
 import { child } from './xml.js';
@@ -103,6 +103,12 @@ function drawMap() {
   const px = (/** @type {number} */ x) => 40 + x * (W - 80);
   const py = (/** @type {number} */ y) => 40 + y * (H - 80);
   let out = '';
+  if (r.fleetX > 0) {
+    const f = Math.min(1, r.fleetX);
+    out += tall
+      ? `<rect class="fleet" x="0" y="0" width="${W}" height="${py(f)}"/>`
+      : `<rect class="fleet" x="0" y="0" width="${px(f)}" height="${H}"/>`;
+  }
   const drawn = new Set();
   for (const [a, set] of r.links) {
     for (const b of set) {
@@ -116,7 +122,7 @@ function drawMap() {
   }
   for (const b of r.beacons) {
     const reach = canJump(r, b.id);
-    const cls = ['bc', b.visited ? 'seen' : '', reach ? 'reach' : '', b.id === r.at ? 'here' : '', b.exit ? 'exit' : '', b.store && b.visited ? 'store' : ''].join(' ');
+    const cls = ['bc', b.visited ? 'seen' : '', reach ? 'reach' : '', b.id === r.at ? 'here' : '', b.exit ? 'exit' : '', b.store && b.visited ? 'store' : '', overtaken(r, b) ? 'taken' : ''].join(' ');
     const cx = px(bx(b)), cy = py(by(b));
     out += `<g class="${cls}" data-id="${b.id}"><circle cx="${cx}" cy="${cy}" r="${b.id === r.at ? 20 : 15}"/>`;
     if (reach) out += `<circle class="hit" cx="${cx}" cy="${cy}" r="38"/>`;
@@ -130,6 +136,8 @@ function drawMap() {
   }
   if (r.fuel <= 0 && !here.exit) {
     $('run-hint').textContent = 'Out of fuel. Without fuel you are stranded.';
+  } else if (r.fleetX + FLEET.step > 0) {
+    $('run-hint').textContent = 'The pursuing fleet (red) advances each jump. Beacons it reaches mean a hard fight.';
   } else $('run-hint').textContent = 'Tap a highlighted beacon to jump there (1 fuel).';
 }
 
@@ -140,7 +148,8 @@ function doJump(id) {
   if (!res) return;
   host?.restore(run.ship);
   drawMap();
-  if (res.first && res.beacon.event) playEvent(res.beacon.event).catch(fail);
+  if (res.fleet) fleetFight().catch(fail);
+  else if (res.first && res.beacon.event) playEvent(res.beacon.event).catch(fail);
   else if (run.fuel <= 0 && !res.beacon.exit && !res.beacon.store) strandedCheck();
 }
 
@@ -155,6 +164,33 @@ function strandedCheck() {
 }
 
 // ------------------------------------------------------------ events
+
+/** The pursuing fleet catches up. */
+async function fleetFight() {
+  if (!run || !host) return;
+  const r = run, h = host;
+  const bp = fleetShip(r);
+  busy = true;
+  await ask('The pursuing fleet has caught up with you. A heavily armed warship moves to engage!', [], ['Battle stations!']);
+  closeModal();
+  const result = bp ? await h.fight(bp, r.sectorIndex + FLEET.sectorBonus, null) : 'hull';
+  if (result === 'lost') {
+    r.over = 'lost';
+    busy = false;
+    clearRun();
+    modal('Game over', '<p>The fleet caught you. Your journey ends here.</p>', [['Back to menu', leave]]);
+    return;
+  }
+  h.restore(r.ship);
+  if (result === 'hull' || result === 'crew') {
+    const lines = applyEffects(r, [{ kind: 'fuel', amount: FLEET.fuelReward }]);
+    await ask('The warship is out of the fight. Its wreck holds little worth taking.', lines, ['Continue...']);
+    closeModal();
+  }
+  busy = false;
+  drawMap();
+  strandedCheck();
+}
 
 /**
  * Show an event chain to the player and apply its effects.
