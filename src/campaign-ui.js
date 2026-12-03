@@ -123,12 +123,15 @@ function drawMap() {
   }
   for (const b of r.beacons) {
     const reach = canJump(r, b.id);
+    // game: stores and distress calls show up when they are one jump away.
+    const near = reach || b.id === r.at;
+    const tag = b.exit ? 'EXIT' : (b.store && (b.visited || near)) || (near && /STORE/i.test(b.event)) ? 'STORE'
+      : near && !b.visited && /DISTRESS/i.test(b.event) ? 'DISTRESS' : '';
     const cls = ['bc', b.visited ? 'seen' : '', reach ? 'reach' : '', b.id === r.at ? 'here' : '', b.exit ? 'exit' : '', b.store && b.visited ? 'store' : '', overtaken(r, b) ? 'taken' : ''].join(' ');
     const cx = px(bx(b)), cy = py(by(b));
     out += `<g class="${cls}" data-id="${b.id}"><circle cx="${cx}" cy="${cy}" r="${b.id === r.at ? 20 : 15}"/>`;
     if (reach) out += `<circle class="hit" cx="${cx}" cy="${cy}" r="38"/>`;
-    if (b.exit) out += `<text x="${cx}" y="${cy - 26}">EXIT</text>`;
-    else if (b.store && b.visited) out += `<text x="${cx}" y="${cy - 26}">STORE</text>`;
+    if (tag) out += `<text x="${cx}" y="${cy - 26}" class="${tag.toLowerCase()}">${tag}</text>`;
     out += '</g>';
   }
   svg.innerHTML = out;
@@ -147,6 +150,10 @@ function doJump(id) {
   if (!run || busy) return;
   const res = jump(run, id);
   if (!res) return;
+  const svg = $('run-map');
+  svg.classList.remove('warp');
+  void svg.getBoundingClientRect();
+  svg.classList.add('warp');
   host?.restore(run.ship);
   drawMap();
   if (res.fleet) fleetFight().catch(fail);

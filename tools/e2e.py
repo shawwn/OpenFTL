@@ -26,7 +26,12 @@ try:
             page.screenshot(path=f"{root}/shots/{name}-setup.png")
             page.click("#start")
             page.wait_for_selector("#game:not([hidden])", timeout=10000)
-            page.wait_for_timeout(1500)
+            page.wait_for_timeout(300)
+            if page.is_visible("#helpcard"):
+                page.click("#help-close")
+            print(name, "starts paused:", page.inner_text("#pause"))
+            page.click("#pause")
+            page.wait_for_timeout(1200)
             # Select weapon 1 and tap the enemy shields room.
             page.evaluate("() => { const p = window.openftl.world.ships[0]; p.systems.get('medbay').power = 0; }")
             page.click("#weapons .drone >> nth=0")
@@ -52,7 +57,11 @@ try:
             page.mouse.click(pt2["x"], pt2["y"])
             moving = page.evaluate("() => window.openftl.world.ships[0].interior.crew[0].path.length")
             print(name, "crew path length", moving, "teleporter button:", page.is_visible("#tele"))
-            page.wait_for_timeout(6500)
+            for k in range(12):
+                page.wait_for_timeout(500)
+                hit = page.evaluate("() => window.openftl.world.events.some(e => e.type === 'hit' && window.openftl.world.time - e.t < 0.3)")
+                if hit:
+                    break
             page.screenshot(path=f"{root}/shots/{name}-fight.png")
             st = page.evaluate("""() => { const [p,e] = window.openftl.world.ships;
               return {p: p.hull, e: e.hull, eShields: e.shieldLayers, proj: window.openftl.world.projectiles.length,
@@ -72,7 +81,11 @@ try:
         page.screenshot(path=f"{root}/shots/run-event.png")
         log = []
         for step in range(14):
+            if page.is_visible("#helpcard"):
+                page.click("#help-close")
             if page.is_visible("#game"):
+                if page.inner_text("#pause") == "Resume":
+                    page.click("#pause")
                 page.wait_for_timeout(800)
                 if step == 2:
                     page.screenshot(path=f"{root}/shots/run-fight.png")

@@ -13,6 +13,7 @@ import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
 import { Sounds } from './audio.js';
+import { stepFx, resetFx } from './fx.js';
 import { startCampaign, showRun } from './campaign-ui.js';
 import { savedRunInfo, loadRun, clearRun } from './save.js';
 
@@ -29,6 +30,15 @@ let events = null;
 let sounds = null;
 let muted = false;
 try { muted = localStorage.getItem('openftl-muted') === '1'; } catch { /* no storage */ }
+
+/** Player settings, kept in this browser. */
+const settings = { pauseOnStart: true, autofire: true, speed: 1 };
+try { Object.assign(settings, JSON.parse(localStorage.getItem('openftl-settings') ?? '{}')); } catch { /* defaults */ }
+function saveSettings() {
+  try { localStorage.setItem('openftl-settings', JSON.stringify(settings)); } catch { /* no storage */ }
+}
+/** True while choosing a room for every weapon at once. */
+let aimingAll = false;
 /** @type {((r: 'hull' | 'crew' | 'lost' | 'fled' | 'surrender') => void) | null} set while a run's fight is on */
 let fightDone = null;
 /** @type {{threshold: number, offer: () => Promise<boolean>} | null} */
@@ -270,8 +280,13 @@ function beginWorld(player, enemy, rng) {
   selected = null;
   selectedCrew = null;
   beaming = false;
-  paused = false;
+  aimingAll = false;
   ended = false;
+  resetFx();
+  player.autofire = settings.autofire;
+  paused = settings.pauseOnStart && !!enemy;
+  if (paused) setTimeout(() => flash('Paused: aim your weapons, then tap Resume'), 50);
+  setTimeout(maybeHelp, 100);
   for (const w of player.weapons) w.target = null;
   buildPanel();
   $('setup').hidden = true;
@@ -357,7 +372,7 @@ function buildPanel() {
   buildCrewRow();
   const af = /** @type {HTMLInputElement} */ ($('autofire'));
   af.checked = player.autofire;
-  af.onchange = () => { player.autofire = af.checked; };
+  af.onchange = () => { player.autofire = af.checked; settings.autofire = af.checked; saveSettings(); };
 }
 
 function buildCrewRow() {
@@ -436,13 +451,11 @@ function hudHtml(ship) {
   let pips = '';
   for (let k = 0; k < Math.max(max, ship.shieldLayers); k++) pips += `<span class="${k < ship.shieldLayers ? 'on' : ''}"></span>`;
   const name = data ? data.shipLabel(ship.bp) : ship.bp.name;
-  const extras = [];
-  if (ship.side === 'player' && fightDone) extras.push(`FTL ${Math.floor(ship.ftl * 100)}%`);
-  extras.unshift(`Hull ${ship.hull}/${ship.maxHull}`);
-  extras.push( `Evade ${evasion(ship)}% \u00b7 O2 ${Math.round(shipO2(ship.interior))}%`);
-  if (ship.side === 'player') extras.push(`Missiles ${ship.missiles}`);
+  const extras = [`Hull <b>${ship.hull}/${ship.maxHull}</b>`, `Dodge <b>${evasion(ship)}%</b>`, `O2 <b>${Math.round(shipO2(ship.interior))}%</b>`];
+  if (ship.side === 'player') extras.push(`Missiles <b>${ship.missiles}</b>`);
+  if (ship.side === 'player' && ship.drones.length) extras.push(`Parts <b>${ship.droneParts}</b>`);
   return `<div class="name">${escapeHtml(name)}</div><div class="hullbar"><i style="width:${pct}%"></i></div>` +
-    `<div class="pips">${pips}</div>${extras.map((x) => `<div>${x}</div>`).join('')}`;
+    `<div class="pips">${pips}</div><div class="stats">${extras.map((x) => `<span>${x}</span>`).join('')}</div>`;
 }
 
 let panelH = 0;
@@ -542,7 +555,8 @@ function updatePanel() {
     jb.textContent = player.ftl >= 1 ? 'Jump away' : `FTL ${Math.floor(player.ftl * 100)}%`;
   }
   const pb = $('pause');
-  pb.textContent = paused ? 'Paused' : 'Pause';
+  pb.textContent = paused ? 'Resume' : 'Pause';
+  $('aim-all').classList.toggle('on', aimingAll);
   pb.classList.toggle('on', paused);
 }
 
@@ -598,6 +612,20 @@ canvas.addEventListener('pointerdown', (ev) => {
     selected = null;
     return;
   }
+  if (aimingAll && enemy) {
+    const room = roomAt(enemy, ev.clientX, ev.clientY);
+    aimingAll = false;
+    if (!room) return;
+    let n = 0;
+    player.weapons.forEach((w, i) => {
+      if (!w.powered && !setWeaponPower(player, i, true)) return;
+      if (player.missiles < w.bp.missiles) return;
+      aim(player, i, room.id);
+      n++;
+    });
+    flash(n ? `${n} weapons aimed` : 'No weapons ready to aim');
+    return;
+  }
   if (beaming && enemy) {
     const room = roomAt(enemy, ev.clientX, ev.clientY);
     beaming = false;
@@ -645,6 +673,49 @@ $('cloak').addEventListener('click', () => {
   if (!world) return;
   if (!cloak(world.ships[0])) flash('Cloak is not ready');
 });
+
+$('aim-all').addEventListener('click', () => {
+  if (!world?.ships[1]) return;
+  selected = null;
+  aimingAll = !aimingAll;
+  if (aimingAll) flash('Tap an enemy room for all weapons');
+});
+$('speed').addEventListener('click', () => {
+  settings.speed = settings.speed >= 2 ? 1 : 2;
+  saveSettings();
+  $('speed').textContent = `${settings.speed}x`;
+
+function showHelp() {
+  $('helpcard').hidden = false;
+  if (world) paused = true;
+}
+$('help').addEventListener('click', showHelp);
+$('help-close').addEventListener('click', () => {
+  $('helpcard').hidden = true;
+  try { localStorage.setItem('openftl-helped', '1'); } catch { /* no storage */ }
+});
+function maybeHelp() {
+  let seenHelp = false;
+  try { seenHelp = localStorage.getItem('openftl-helped') === '1'; } catch { /* no storage */ }
+  if (!seenHelp) showHelp();
+}
+});
+$('speed').textContent = `${settings.speed}x`;
+
+function showHelp() {
+  $('helpcard').hidden = false;
+  if (world) paused = true;
+}
+$('help').addEventListener('click', showHelp);
+$('help-close').addEventListener('click', () => {
+  $('helpcard').hidden = true;
+  try { localStorage.setItem('openftl-helped', '1'); } catch { /* no storage */ }
+});
+function maybeHelp() {
+  let seenHelp = false;
+  try { seenHelp = localStorage.getItem('openftl-helped') === '1'; } catch { /* no storage */ }
+  if (!seenHelp) showHelp();
+}
 
 $('beam').addEventListener('click', () => {
   if (!world) return;
@@ -696,7 +767,7 @@ function frame(/** @type {number} */ now) {
   if (!world) return;
   checkSurrender();
   if (!paused && $('overlay').hidden) {
-    acc += elapsed;
+    acc += elapsed * settings.speed;
     while (acc >= DT) {
       step(world, DT, enemyAI);
       boarderT -= DT;
@@ -733,7 +804,8 @@ function frame(/** @type {number} */ now) {
     if (w.target === null) return;
     targets.set(w.target, [...(targets.get(w.target) ?? []), i]);
   });
-  render(ctx, world, view, { targeting: selected !== null || beaming, targets, selectedCrew, sensors: sensorLevel(world, world.ships[0]) });
+  stepFx(paused ? 0 : elapsed * settings.speed);
+  render(ctx, world, view, { targeting: selected !== null || beaming || aimingAll, targets, selectedCrew, sensors: sensorLevel(world, world.ships[0]) });
   panelT -= elapsed;
   if (panelT <= 0) {
     panelT = 0.1;

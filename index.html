@@ -41,7 +41,11 @@
   <canvas id="view"></canvas>
   <div id="hud">
     <div id="hud-player" class="hudbox"></div>
-    <div class="mid"><button id="pause" class="pause">Pause</button><button id="jump" class="pause jump" hidden>FTL</button><button id="cloak" class="pause jump" hidden>Cloak</button><button id="mute" class="pause jump">Sound on</button></div>
+    <div class="mid">
+      <button id="pause" class="pause">Pause</button>
+      <div class="minis"><button id="speed" class="pause jump">1x</button><button id="mute" class="pause jump">Sound on</button><button id="help" class="pause jump">?</button></div>
+      <button id="jump" class="pause jump" hidden>FTL</button><button id="cloak" class="pause jump" hidden>Cloak</button>
+    </div>
     <div id="hud-enemy" class="hudbox right"></div>
   </div>
   <div id="panel">
@@ -56,6 +60,7 @@
     </div>
     <div class="row" data-tab="weapons">
       <div id="weapons"></div>
+      <div class="doorbtns"><button id="aim-all">Aim all</button></div>
       <label class="toggle"><input id="autofire" type="checkbox"> Autofire</label>
     </div>
     <div class="row" data-tab="crew">
@@ -89,6 +94,22 @@
   </div>
 </div>
 <div id="modal" hidden></div>
+<div id="helpcard" hidden>
+  <div class="card">
+    <h2>How to play</h2>
+    <ul class="help">
+      <li><b>Pause often.</b> Fights start paused. Give orders, then tap Resume.</li>
+      <li><b>Weapons:</b> tap a weapon, then tap an enemy room. <b>Aim all</b> points every weapon at one room. With Autofire on they keep shooting.</li>
+      <li><b>Shields first:</b> knock out the enemy shields room, then hit weapons or the helm.</li>
+      <li><b>Power:</b> the Power tab moves reactor bars between systems. Shields take two bars per layer.</li>
+      <li><b>Crew:</b> tap a crew member, then a room. Keep someone at the helm (PI) or you cannot dodge. Crew repair, fight fires and patch holes where they stand.</li>
+      <li><b>Doors:</b> tap a door to open or close it. Purple airlocks vent a room to space and put out fires.</li>
+      <li><b>Escape:</b> when the FTL button fills, you can jump away.</li>
+      <li><b>On the map:</b> every jump costs fuel, and the red fleet follows you. Head for EXIT.</li>
+    </ul>
+    <button id="help-close" class="primary">Got it</button>
+  </div>
+</div>
 <script type="module" src="src/main.js"></script>
 </body>
 </html>

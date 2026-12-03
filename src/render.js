@@ -6,6 +6,7 @@ import { TILE } from './data.js';
 import { RULES, systemInRoom, maxShieldLayers, capacity, fullCharge } from './combat.js';
 import { doorOpen, isAirlock, tileCenter } from './interior.js';
 import { internalRoom } from './drones.js';
+import { ingest, drawFx, drawHurt, drawBreakup, shakeOffset } from './fx.js';
 
 /** @typedef {import('./combat.js').Ship} Ship */
 /** @typedef {import('./combat.js').World} World */
@@ -253,9 +254,12 @@ function drawShip(ctx, ship, t, ui) {
   const v = ship.view;
   ctx.save();
   if (ship.dead && ship.lostBy === 'hull') {
-    ctx.globalAlpha = Math.max(0, 1 - ship.deadT / 1.5);
-    const jitter = Math.max(0, 1.5 - ship.deadT) * 4;
-    ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
+    ctx.translate(v.ox, v.oy);
+    ctx.scale(v.s, v.s);
+    const hr0 = hullRect(ship) ?? localBounds(ship);
+    drawBreakup(ctx, ship, hr0, ship.art?.hull ?? null);
+    ctx.restore();
+    return;
   }
   ctx.translate(v.ox, v.oy);
   ctx.scale(v.s, v.s);
@@ -531,35 +535,7 @@ function drawEvents(ctx, world) {
     const age = world.time - e.t;
     if (!e.ship.view) continue;
     if (e.type === 'hit' || e.type === 'destroyed') {
-      const big = e.type === 'destroyed';
-      const dur = big ? 1.6 : 0.6;
-      if (age > dur) continue;
-      const p = big ? center(e.ship) : roomPoint(e.ship, e.room ?? 0, e.aim);
-      const r = (big ? 160 : 30) * (0.3 + age / dur) * e.ship.view.s * 1.5;
-      ctx.fillStyle = `rgba(255,${160 - age * 120},60,${1 - age / dur})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
       if (e.weapon?.type === 'BEAM' && age < 0.8) beam(ctx, e.ship, e.room ?? 0, 1 - age / 0.8);
-    } else if (e.type === 'intercept' && age < 0.5) {
-      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
-      ctx.fillStyle = `rgba(255,255,200,${1 - age / 0.5})`;
-      ctx.beginPath();
-      ctx.arc(p.x - 40, p.y - 40, 8 + age * 30, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (e.type === 'shield' && age < 0.5) {
-      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
-      ctx.strokeStyle = `rgba(140,210,255,${1 - age / 0.5})`;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 20 + age * 120, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (e.type === 'miss' && age < 1) {
-      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
-      ctx.fillStyle = `rgba(255,255,255,${1 - age})`;
-      ctx.font = 'bold 16px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText('MISS', p.x, p.y - 20 - age * 30);
     }
   }
 }
@@ -597,6 +573,10 @@ export function render(ctx, world, layout, ui) {
     fitView(player, { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y });
   }
   drawBackdrop(ctx, layout.w, layout.h, world.time);
+  ingest(world, roomPoint, muzzle, center);
+  const sh = shakeOffset();
+  ctx.save();
+  ctx.translate(sh.x, sh.y);
   const hz = world.hazard;
   if (hz?.type === 'sun') {
     const until = hz.next - world.time;
@@ -630,6 +610,9 @@ export function render(ctx, world, layout, ui) {
   drawDrones(ctx, world);
   drawProjectiles(ctx, world);
   drawEvents(ctx, world);
+  drawFx(ctx);
+  ctx.restore();
+  drawHurt(ctx, layout.w, layout.h);
 }
 
 /** @param {CanvasRenderingContext2D} ctx */
