@@ -163,11 +163,17 @@ EVENTS = """
   <choice req="cloaking"><text>Choice that needs a missing system.</text><event/></choice>
   <choice><text>Leave it.</text><event/></choice>
 </event>
+<event name="TEST_SURRENDER">
+  <text>The placeholder raider offers supplies if you stop firing.</text>
+  <choice><text>Accept.</text><event><text>They send the supplies over.</text><ship hostile="false"/><autoReward level="LOW">fuel</autoReward></event></choice>
+  <choice><text>Refuse.</text><event/></choice>
+</event>
 <event name="TEST_CHASE"><text>Placeholder chase result.</text><weapon name="TEST_BEAM"/><crewMember amount="1" class="human"/></event>
 """
 
 EVENT_SHIPS = """
 <ship name="TEST_RAIDER_SHIP" auto_blueprint="TEST_ENEMY_SHIPS">
+  <surrender chance="1.0" min="6" max="8" load="TEST_SURRENDER"/>
   <destroyed><text>Placeholder wreckage.</text><autoReward level="LOW">scrap_only</autoReward></destroyed>
   <deadCrew><text>Placeholder empty ship.</text><autoReward level="HIGH">standard</autoReward></deadCrew>
 </ship>

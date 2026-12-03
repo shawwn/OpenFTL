@@ -38,7 +38,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Runs: eight sectors of beacons built from your sector data, fuel and scrap, events with choices and requirements (including blue options), event ships with their own outcomes when destroyed or when their crew dies, rewards, stores, system and reactor upgrades, and weapon cargo
 
-Not yet: the pursuing fleet, environments (asteroids, nebulas, suns), surrender offers, crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, crew skills, saving a run, sound and music.
+* In a run: the FTL drive charges during fights (someone must be in the piloting room), so you can jump away; enemies can offer to surrender; the run is saved between beacons and can be continued later in the same browser
+
+Not yet: the pursuing fleet, environments (asteroids, nebulas, suns), crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, crew skills, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 
@@ -60,6 +62,7 @@ Source layout:
 | `src/events.js` | Reads and plays events, event ships and sector descriptions |
 | `src/campaign.js` | Runs: sector maps, fuel and scrap, rewards, stores and upgrades |
 | `src/campaign-ui.js` | Map, event, store and ship screens |
+| `src/save.js` | Saving and resuming a run |
 | `src/render.js` | Canvas drawing |
 | `src/main.js` | Setup screen, controls and game loop |
 

@@ -18,6 +18,9 @@ Matched to published descriptions:
 * Lasers and similar shots take down one shield layer each; missiles and bombs ignore shields.
 * Conventional weapons deal 15 crew damage per point of hull damage to crew in the room.
 * Fires die out below 10% oxygen. Closed doors slow fire spread by 1.75x.
+* The FTL drive takes 67.9 s to charge at engine level 1 with nobody in engines, charges only with crew in the
+  piloting room, and charges 10% faster with untrained crew manning engines. (Charge speed at higher engine
+  levels is still an estimate.)
 
 Still estimates (to verify): oxygen fill and drain rates, breach and airlock venting rates,
 medbay healing, crew movement speed, repair, fire fighting and breach patching speeds,

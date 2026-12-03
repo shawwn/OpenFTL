@@ -12,6 +12,7 @@ import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
 import { startCampaign, showRun } from './campaign-ui.js';
+import { savedRunInfo, loadRun, clearRun } from './save.js';
 
 /** @typedef {import('./combat.js').World} World */
 /** @typedef {import('./combat.js').Ship} Ship */
@@ -22,8 +23,10 @@ const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.get
 let data = null;
 /** @type {EventDB | null} */
 let events = null;
-/** @type {((r: 'hull' | 'crew' | 'lost') => void) | null} set while a run's fight is on */
+/** @type {((r: 'hull' | 'crew' | 'lost' | 'fled' | 'surrender') => void) | null} set while a run's fight is on */
 let fightDone = null;
+/** @type {{threshold: number, offer: () => Promise<boolean>} | null} */
+let surrender = null;
 /** @type {World | null} */
 let world = null;
 let paused = false;
@@ -71,6 +74,7 @@ async function loadData(files, remember) {
     if (!n) throw new Error('No player ships found in this data.');
     fillPickers();
     $('pick').hidden = false;
+    $('continue-run').hidden = !savedRunInfo(data);
     if (remember) {
       const ok = await saveFiles(files);
       if (ok) status.textContent += ' Saved for next time.';
@@ -119,15 +123,24 @@ async function newPlayerShip(/** @type {() => number} */ rng) {
   return player;
 }
 
-async function startRun() {
+$('continue-run').addEventListener('click', () => startRun(true).catch(showError));
+
+async function startRun(resume = false) {
   if (!data || !events) return;
   const rng = mulberry32((Date.now() ^ 0xc0ffee) >>> 0);
-  const player = await newPlayerShip(rng);
+  let saved = null;
+  if (resume) {
+    const info = savedRunInfo(data);
+    saved = info ? await loadRun(data, events, info, rng) : null;
+    if (!saved) throw new Error('That saved run could not be loaded with this data.');
+    await loadShipArt(data, saved.ship);
+  } else clearRun();
+  const player = saved ? saved.ship : await newPlayerShip(rng);
   $('setup').hidden = true;
   const d = data, ev = events;
   startCampaign({
     data: d, events: ev, ship: player, rng,
-    fight: async (blueprint, sector) => {
+    fight: async (blueprint, sector, offer) => {
       const bp = d.ships.get(blueprint);
       const lay = bp ? await d.layout(bp.layout) : null;
       if (!bp || !lay || !lay.rooms.length) return 'hull'; // unreadable ship: treat as a won fight
@@ -135,9 +148,14 @@ async function startRun() {
       await loadShipArt(d, enemy);
       showRun(false);
       beginWorld(player, enemy, rng);
+      player.ftl = 0;
+      surrender = offer;
+      $('jump').hidden = false;
       return new Promise((resolve) => {
         fightDone = (r) => {
           fightDone = null;
+          surrender = null;
+          $('jump').hidden = true;
           $('game').hidden = true;
           world = null;
           showRun(true);
@@ -150,8 +168,34 @@ async function startRun() {
       world = null;
       $('game').hidden = true;
       $('setup').hidden = false;
+      $('continue-run').hidden = !(data && savedRunInfo(data));
     },
-  });
+  }, saved);
+}
+
+$('jump').addEventListener('click', () => {
+  if (!world || !fightDone) return;
+  if (world.ships[0].ftl < 1) {
+    flash('FTL drive still charging');
+    return;
+  }
+  fightDone('fled');
+});
+
+let offering = false;
+function checkSurrender() {
+  if (!world || !surrender || offering) return;
+  const enemy = world.ships[1];
+  if (enemy.dead || enemy.hull > surrender.threshold) return;
+  const offer = surrender;
+  surrender = null;
+  offering = true;
+  paused = true;
+  offer.offer().then((accepted) => {
+    offering = false;
+    if (accepted && fightDone) fightDone('surrender');
+    else paused = false;
+  }).catch(showError);
 }
 
 /** Seeded generator so a fight can be replayed while debugging. @param {number} seed */
@@ -344,7 +388,10 @@ function hudHtml(ship) {
   let pips = '';
   for (let k = 0; k < Math.max(max, ship.shieldLayers); k++) pips += `<span class="${k < ship.shieldLayers ? 'on' : ''}"></span>`;
   const name = data ? data.shipLabel(ship.bp) : ship.bp.name;
-  const extras = [`Hull ${ship.hull}/${ship.maxHull}`, `Evade ${evasion(ship)}% \u00b7 O2 ${Math.round(shipO2(ship.interior))}%`];
+  const extras = [];
+  if (ship.side === 'player' && fightDone) extras.push(`FTL ${Math.floor(ship.ftl * 100)}%`);
+  extras.unshift(`Hull ${ship.hull}/${ship.maxHull}`);
+  extras.push( `Evade ${evasion(ship)}% \u00b7 O2 ${Math.round(shipO2(ship.interior))}%`);
   if (ship.side === 'player') extras.push(`Missiles ${ship.missiles}`);
   return `<div class="name">${escapeHtml(name)}</div><div class="hullbar"><i style="width:${pct}%"></i></div>` +
     `<div class="pips">${pips}</div>${extras.map((x) => `<div>${x}</div>`).join('')}`;
@@ -403,6 +450,11 @@ function updatePanel() {
     /** @type {HTMLElement} */ (chip.querySelector('.m')).textContent = where;
   }
   if (selectedCrew !== null && !alive.has(String(selectedCrew))) selectedCrew = null;
+  const jb = $('jump');
+  if (!jb.hidden) {
+    jb.classList.toggle('ready', player.ftl >= 1);
+    jb.textContent = player.ftl >= 1 ? 'Jump away' : `FTL ${Math.floor(player.ftl * 100)}%`;
+  }
   const pb = $('pause');
   pb.textContent = paused ? 'Paused' : 'Pause';
   pb.classList.toggle('on', paused);
@@ -513,6 +565,7 @@ function frame(/** @type {number} */ now) {
   const elapsed = Math.min(0.25, (now - last) / 1000);
   last = now;
   if (!world) return;
+  checkSurrender();
   if (!paused && $('overlay').hidden) {
     acc += elapsed;
     while (acc >= DT) {

@@ -21,6 +21,9 @@ export const RULES = {
   autopilot: [0, 0, 0.5, 0.8], // game: share of engine evasion kept with nobody at the helm, by piloting level
   mannedShieldBonus: 0.1,    // game: untrained crew raise shield recharge rate by 10%
   mannedChargeBonus: 0.1,    // estimate: weapons charge faster when manned
+  ftlBaseSec: 67.9,          // game: FTL drive charge time at engine level 1, unmanned
+  ftlPerEngineLevel: 0.25,   // estimate: extra charge rate per engine power above 1
+  ftlMannedBonus: 0.1,       // game: untrained crew in engines charge the drive 10% faster
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -41,7 +44,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
- *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew',
+ *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
@@ -104,7 +107,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -339,6 +342,14 @@ export function step(world, dt, ai) {
         ship.shieldLayers++;
       }
     } else ship.shieldCharge = 0;
+    // FTL drive: needs someone in the piloting room and powered engines.
+    const eng = ship.systems.get('engines');
+    const pilotSys = ship.systems.get('pilot');
+    if (eng && eng.power > 0 && pilotSys && capacity(pilotSys) > 0 && pilotSys.room >= 0
+      && ship.interior.crew.some((c) => ship.interior.tiles[c.tile].room === pilotSys.room)) {
+      const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (manned(ship, 'engines') ? 1 + RULES.ftlMannedBonus : 1);
+      ship.ftl = Math.min(1, ship.ftl + (dt * rate) / RULES.ftlBaseSec);
+    }
     // Ion wears off
     for (const s of ship.systems.values()) {
       if (s.ion > 0) {

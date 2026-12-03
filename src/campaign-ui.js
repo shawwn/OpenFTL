@@ -9,6 +9,7 @@ import {
 import { readEvent, rollReward } from './events.js';
 import { child } from './xml.js';
 import { autoPower } from './combat.js';
+import { saveRun, clearRun } from './save.js';
 
 /** @typedef {import('./campaign.js').Run} Run */
 /** @typedef {import('./xml.js').XNode} XNode */
@@ -20,7 +21,7 @@ const esc = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&a
  * @typedef {{
  *   data: import('./data.js').GameData, events: import('./events.js').EventDB,
  *   ship: import('./combat.js').Ship, rng: () => number,
- *   fight: (blueprint: string, sector: number) => Promise<'hull' | 'crew' | 'lost'>,
+ *   fight: (blueprint: string, sector: number, surrender: {threshold: number, offer: () => Promise<boolean>} | null) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
  *   restore: (ship: import('./combat.js').Ship) => void,
  *   quit: () => void,
  * }} Host
@@ -32,10 +33,10 @@ let run = null;
 let host = null;
 let busy = false;
 
-/** @param {Host} h */
-export function startCampaign(h) {
+/** @param {Host} h @param {Run | null} [resume] */
+export function startCampaign(h, resume = null) {
   host = h;
-  run = newRun(h.data, h.events, h.ship, h.rng);
+  run = resume ?? newRun(h.data, h.events, h.ship, h.rng);
   $('run').hidden = false;
   $('run-ship').onclick = () => shipScreen();
   $('run-store').onclick = () => run && storeScreen(run.beacons[run.at]);
@@ -50,10 +51,16 @@ export function startCampaign(h) {
     if (confirm('Abandon this run?')) leave();
   };
   drawMap();
-  window.addEventListener('resize', () => run && !$('run').hidden && drawMap());
-  const b = run.beacons[run.at];
-  if (b.event) playEvent(b.event).catch(fail);
+  if (!listening) {
+    listening = true;
+    window.addEventListener('resize', () => run && !$('run').hidden && drawMap());
+  }
+  if (!resume) {
+    const b = run.beacons[run.at];
+    if (b.event) playEvent(b.event).catch(fail);
+  }
 }
+let listening = false;
 
 /** @param {unknown} e */
 function fail(e) {
@@ -62,6 +69,7 @@ function fail(e) {
 }
 
 function leave() {
+  if (run?.over) clearRun();
   $('run').hidden = true;
   closeModal();
   run = null;
@@ -80,6 +88,7 @@ function drawMap() {
     `Missiles <b>${ship.missiles}</b>`, `Drone parts <b>${r.drones}</b>`, `Crew <b>${ship.interior.crew.length}</b>`,
   ].join(' ');
   const here = r.beacons[r.at];
+  if (!busy) saveRun(r);
   $('run-store').hidden = !here.store;
   $('run-next').hidden = !here.exit;
   $('run-next').textContent = r.sectorIndex + 1 >= SECTORS ? 'Finish the journey' : 'Jump to the next sector';
@@ -140,11 +149,40 @@ function strandedCheck() {
   const anyFuel = run.fuel > 0 || run.beacons[run.at].store;
   if (!anyFuel) {
     run.over = 'lost';
+    clearRun();
     modal('Stranded', '<p>Your fuel is gone and no help is coming. The run is over.</p>', [['Back to menu', leave]]);
   }
 }
 
 // ------------------------------------------------------------ events
+
+/**
+ * Show an event chain to the player and apply its effects.
+ * @param {XNode | string} start
+ */
+async function chain(start) {
+  const r = /** @type {Run} */ (run);
+  let node = r.events.resolve(start, r.rng);
+  const st = { shipDef: /** @type {XNode | null} */ (null), blueprint: '', hostile: false, calm: false, store: false };
+  let guard = 0;
+  while (node && guard++ < 40) {
+    const out = readEvent(r.events, r.data, node, r.rng, (req, lvl) => meetsReq(r, req, lvl));
+    if (out.shipDef) { st.shipDef = out.shipDef; st.blueprint = out.shipBlueprint; }
+    if (out.hostile) st.hostile = true;
+    if (out.calm) { st.calm = true; st.hostile = false; }
+    if (out.store || /STORE/i.test(node.attrs.name ?? '')) st.store = true;
+    const effects = [...out.effects];
+    if (out.rewardType) effects.push(...rollReward(out.rewardLevel, out.rewardType, r.sectorIndex, r.rng, r.data));
+    const lines = applyEffects(r, effects);
+    drawMap();
+    const choices = out.choices.length ? out.choices : [{ text: st.hostile && st.blueprint ? 'Battle stations!' : 'Continue...', node: null }];
+    const pick = await ask(out.text, lines, choices.map((c) => c.text));
+    const next = choices[pick].node;
+    node = next ? r.events.resolve(next, r.rng) : null;
+  }
+  closeModal();
+  return st;
+}
 
 /**
  * Play an event chain, including any fight it starts.
@@ -154,54 +192,45 @@ async function playEvent(start) {
   if (!run || !host) return;
   busy = true;
   const r = run, h = host;
-  let node = r.events.resolve(start, r.rng);
-  /** @type {XNode | null} */
-  let shipDef = null;
-  let blueprint = '';
-  let hostile = false;
-  let store = false;
-  let guard = 0;
-  while (node && guard++ < 40) {
-    const out = readEvent(r.events, r.data, node, r.rng, (req, lvl) => meetsReq(r, req, lvl));
-    if (out.shipDef) { shipDef = out.shipDef; blueprint = out.shipBlueprint; }
-    if (out.hostile) hostile = true;
-    if (out.store || /STORE/i.test(node.attrs.name ?? '')) store = true;
-    const effects = [...out.effects];
-    if (out.rewardType) effects.push(...rollReward(out.rewardLevel, out.rewardType, r.sectorIndex, r.rng, r.data));
-    const lines = applyEffects(r, effects);
-    drawMap();
-    const choices = out.choices.length ? out.choices : [{ text: hostile && blueprint ? 'Battle stations!' : 'Continue...', node: null }];
-    const pick = await ask(out.text, lines, choices.map((c) => c.text));
-    const next = choices[pick].node;
-    node = next ? r.events.resolve(next, r.rng) : null;
-  }
-  closeModal();
-  if (hostile && blueprint) {
-    const result = await h.fight(blueprint, r.sectorIndex);
+  const st = await chain(start);
+  if (st.hostile && st.blueprint) {
+    const sur = st.shipDef ? child(st.shipDef, 'surrender') : null;
+    const lo = Number(sur?.attrs.min ?? 0), hi = Number(sur?.attrs.max ?? lo);
+    const offers = sur && sur.attrs.load && r.rng() < Number(sur.attrs.chance ?? 1);
+    const result = await h.fight(st.blueprint, r.sectorIndex, offers ? {
+      threshold: Math.round(lo + r.rng() * (hi - lo)),
+      offer: async () => (await chain(/** @type {string} */ (sur.attrs.load))).calm,
+    } : null);
     if (result === 'lost') {
-      run.over = 'lost';
+      r.over = 'lost';
       busy = false;
+      clearRun();
       modal('Game over', '<p>Your journey ends here.</p>', [['Back to menu', leave]]);
       return;
     }
     h.restore(r.ship);
-    const after = shipDef ? child(shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(shipDef, 'destroyed') : null;
-    if (after) {
-      busy = false;
-      await playEvent(after);
-      return;
+    if (result === 'fled') {
+      await ask('You jump away and leave the fight behind.', [], ['Continue...']);
+      closeModal();
+    } else if (result === 'hull' || result === 'crew') {
+      const after = st.shipDef ? child(st.shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(st.shipDef, 'destroyed') : null;
+      if (after) {
+        busy = false;
+        await playEvent(after);
+        return;
+      }
+      const lines = applyEffects(r, rollReward('MED', 'standard', r.sectorIndex, r.rng, r.data));
+      drawMap();
+      await ask(result === 'crew' ? 'The enemy crew is gone. You salvage what you can.' : 'The enemy ship breaks apart. You salvage what you can.', lines, ['Continue...']);
+      closeModal();
     }
-    const lines = applyEffects(r, rollReward('MED', 'standard', r.sectorIndex, r.rng, r.data));
-    drawMap();
-    await ask(result === 'crew' ? 'The enemy crew is gone. You salvage what you can.' : 'The enemy ship breaks apart. You salvage what you can.', lines, ['Continue...']);
-    closeModal();
   }
   busy = false;
   drawMap();
-  if (store) {
-    run.beacons[run.at].store = true;
+  if (st.store) {
+    r.beacons[r.at].store = true;
     drawMap();
-    storeScreen(run.beacons[run.at]);
+    storeScreen(r.beacons[r.at]);
   } else strandedCheck();
 }
 
@@ -323,6 +352,7 @@ function shipScreen() {
 }
 
 function finish() {
+  clearRun();
   modal('Journey complete', `<p>You made it through all ${SECTORS} sectors.</p>`, [['Back to menu', leave]]);
 }
 

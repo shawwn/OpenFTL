@@ -16,7 +16,7 @@ import { parseXml, findAll, child, kids, num } from './xml.js';
  *
  * @typedef {{
  *   text: string, effects: Effect[], choices: {text: string, node: XNode}[],
- *   shipDef: XNode | null, shipBlueprint: string, hostile: boolean, store: boolean,
+ *   shipDef: XNode | null, shipBlueprint: string, hostile: boolean, calm: boolean, store: boolean,
  *   rewardLevel: string, rewardType: string,
  * }} Outcome
  */
@@ -128,7 +128,7 @@ export function readEvent(db, data, ev, rng, meets) {
   /** @type {Outcome} */
   const out = {
     text: db.text(data, child(ev, 'text'), rng),
-    effects: [], choices: [], shipDef: null, shipBlueprint: '', hostile: false, store: false,
+    effects: [], choices: [], shipDef: null, shipBlueprint: '', hostile: false, calm: false, store: false,
     rewardLevel: '', rewardType: '',
   };
   const roll = (/** @type {XNode} */ n) => {
@@ -162,6 +162,7 @@ export function readEvent(db, data, ev, rng, meets) {
           if (out.shipDef) out.shipBlueprint = pickShipBlueprint(data, out.shipDef, rng);
         }
         if (c.attrs.hostile === 'true') out.hostile = true;
+        if (c.attrs.hostile === 'false' && !c.attrs.load) out.calm = true;
         break;
       }
       case 'store':

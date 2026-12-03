@@ -249,3 +249,44 @@ test('upgrades and store purchases spend scrap', async () => {
   assert.ok(buySupply(run, 'fuel'));
   assert.equal(storeStock(run, run.beacons[0]).length, 3);
 });
+
+test('FTL drive charges only with someone in the piloting room', async () => {
+  const { p, world } = await setup(12);
+  tick(world, 10);
+  assert.ok(p.ftl > 0.1);
+  const it = p.interior;
+  const pilot = p.systems.get('pilot').room;
+  p.ftl = 0;
+  for (const c of it.crew) if (crewRoom(it, c) === pilot) orderMove(it, c, p.systems.get('medbay').room);
+  tick(world, 10);
+  assert.ok(p.ftl < 0.05, `charged to ${p.ftl} with nobody at the helm`);
+});
+
+test('surrender events report a calm outcome', async () => {
+  const { d, ev, rng } = await runSetup();
+  const def = ev.shipDef('TEST_RAIDER_SHIP');
+  assert.equal(def.children.find((c) => c.tag === 'surrender').attrs.load, 'TEST_SURRENDER');
+  const offer = readEvent(ev, d, ev.resolve('TEST_SURRENDER', rng), rng, () => true);
+  const accepted = readEvent(ev, d, offer.choices[0].node, rng, () => true);
+  assert.ok(accepted.calm);
+});
+
+test('a run survives save and load', async () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  const { saveRun, savedRunInfo, loadRun } = await import('../src/save.js');
+  const { d, ev, run, rng } = await runSetup();
+  run.scrap = 77;
+  run.ship.hull = 21;
+  run.ship.systems.get('shields').level = 4;
+  saveRun(run);
+  const info = savedRunInfo(d);
+  assert.ok(info);
+  const back = await loadRun(d, ev, info, rng);
+  assert.equal(back.scrap, 77);
+  assert.equal(back.ship.hull, 21);
+  assert.equal(back.ship.systems.get('shields').level, 4);
+  assert.equal(back.ship.interior.crew.length, run.ship.interior.crew.length);
+  assert.equal(back.beacons.length, run.beacons.length);
+  assert.deepEqual([...back.links.get(back.at)], [...run.links.get(run.at)]);
+});

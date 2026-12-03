@@ -148,3 +148,7 @@ button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; borde
 .shoprow button { min-width: 84px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: #1f2a4a; font-weight: 700; }
 .shoprow button:disabled { opacity: 0.4; }
 #modal h3 { margin: 14px 0 6px; font-size: 15px; color: var(--dim); }
+
+#hud .mid { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.pause.jump { font-size: 12px; padding: 6px 12px; pointer-events: auto; color: var(--dim); }
+.pause.jump.ready { background: #ff9a3c; color: #2a1200; border: 0; }

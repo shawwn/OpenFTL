@@ -29,6 +29,7 @@
     <div id="pick" hidden>
       <label>Your ship <select id="player-ship"></select></label>
       <label>Opponent <select id="enemy-ship"></select></label>
+      <button id="continue-run" class="primary" hidden>Continue saved run</button>
       <button id="start-run" class="primary">Start a run</button>
       <button id="start" class="secondary">Quick battle</button>
     </div>
@@ -40,7 +41,7 @@
   <canvas id="view"></canvas>
   <div id="hud">
     <div id="hud-player" class="hudbox"></div>
-    <button id="pause" class="pause">Pause</button>
+    <div class="mid"><button id="pause" class="pause">Pause</button><button id="jump" class="pause jump" hidden>FTL</button></div>
     <div id="hud-enemy" class="hudbox right"></div>
   </div>
   <div id="panel">
