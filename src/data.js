@@ -56,6 +56,7 @@ export class GameData {
     /** @type {Map<string, WeaponBP>} */ this.weapons = new Map();
     /** @type {Map<string, SystemBP>} */ this.systemBPs = new Map();
     /** @type {Map<string, DroneBP>} */ this.dronesBP = new Map();
+    /** @type {Set<string>} crew species names from crew blueprints */ this.crewClasses = new Set();
     /** @type {Map<string, ShipBP>} */ this.ships = new Map();
     /** @type {Map<string, string[]>} */ this.lists = new Map();
     /** @type {Map<string, AnimSheet>} */ this.sheets = new Map();
@@ -191,6 +192,7 @@ export class GameData {
         },
       });
     }
+    for (const n of findAll(root, 'crewBlueprint')) if (n.attrs.name) this.crewClasses.add(n.attrs.name);
     for (const n of findAll(root, 'droneBlueprint')) {
       const name = n.attrs.name;
       this.dronesBP.set(name, {

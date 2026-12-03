@@ -120,6 +120,44 @@ function fillPickers() {
   for (const s of data.playerShips()) ps.add(new Option(data.shipLabel(s), s.name));
   const enemies = data.enemyShips().sort((a, b) => a.name.localeCompare(b.name));
   for (const s of enemies) es.add(new Option(data.shipLabel(s) === s.name ? s.name : `${data.shipLabel(s)} (${s.name})`, s.name));
+  ps.onchange = () => drawPreview().catch(() => {});
+  drawPreview().catch(() => {});
+}
+
+/** Show the chosen ship on the setup screen. */
+async function drawPreview() {
+  if (!data) return;
+  const bp = data.ships.get(/** @type {HTMLSelectElement} */ ($('player-ship')).value);
+  const cv = /** @type {HTMLCanvasElement} */ ($('preview'));
+  const c = /** @type {CanvasRenderingContext2D} */ (cv.getContext('2d'));
+  c.clearRect(0, 0, cv.width, cv.height);
+  if (!bp) return;
+  const lay = await data.layout(bp.layout);
+  const img = await data.image(data.shipImagePath(bp.img, 'base'));
+  if (!lay) return;
+  const hull = { x: lay.hull.x, y: lay.hull.y, w: lay.hull.w || img?.width || 0, h: lay.hull.h || img?.height || 0 };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of lay.rooms) {
+    x0 = Math.min(x0, r.x * TILE); y0 = Math.min(y0, r.y * TILE);
+    x1 = Math.max(x1, (r.x + r.w) * TILE); y1 = Math.max(y1, (r.y + r.h) * TILE);
+  }
+  if (img) { x0 = Math.min(x0, hull.x); y0 = Math.min(y0, hull.y); x1 = Math.max(x1, hull.x + hull.w); y1 = Math.max(y1, hull.y + hull.h); }
+  const sc = Math.min(cv.width / (x1 - x0), cv.height / (y1 - y0)) * 0.9;
+  c.save();
+  c.translate((cv.width - (x1 - x0) * sc) / 2 - x0 * sc, (cv.height - (y1 - y0) * sc) / 2 - y0 * sc);
+  c.scale(sc, sc);
+  if (img) c.drawImage(img, hull.x, hull.y, hull.w, hull.h);
+  c.fillStyle = 'rgba(201,204,211,0.85)';
+  c.strokeStyle = '#1a1d24';
+  c.lineWidth = 3;
+  for (const r of lay.rooms) {
+    c.fillRect(r.x * TILE, r.y * TILE, r.w * TILE, r.h * TILE);
+    c.strokeRect(r.x * TILE, r.y * TILE, r.w * TILE, r.h * TILE);
+  }
+  c.restore();
+  const weapons = bp.weapons.map((n) => data?.weapons.get(n)?.title ?? n).join(', ') || 'none';
+  const systems = Object.keys(bp.systems).filter((k) => bp.systems[k].start).join(', ');
+  $('preview-info').textContent = `Hull ${bp.health} \u00b7 Reactor ${bp.maxPower} \u00b7 Weapons: ${weapons} \u00b7 Systems: ${systems}`;
 }
 
 (async () => {

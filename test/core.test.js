@@ -526,3 +526,21 @@ test('final battle phases come from boss ships or fall back to the toughest enem
   const { bossPhases } = await import('../src/campaign.js');
   assert.deepEqual(bossPhases(run), ['TEST_BOSS_IGNORED']);
 });
+
+test('stores: hire crew, buy drones, repair all', async () => {
+  const { run } = await runSetup();
+  const { storeExtras, hireCrew, repairAll, buyDrone } = await import('../src/campaign.js');
+  const b = run.beacons[0];
+  run.scrap = 200;
+  const extra = storeExtras(run, b);
+  assert.equal(extra.crew.length, 1);
+  const before = run.ship.interior.crew.length;
+  assert.ok(hireCrew(run, b, extra.crew[0]));
+  assert.equal(run.ship.interior.crew.length, before + 1);
+  run.ship.hull = run.ship.maxHull - 5;
+  assert.equal(repairAll(run), 5);
+  if (extra.drones.length) {
+    run.ship.drones.length = 1;
+    assert.ok(buyDrone(run, b, extra.drones[0]));
+  }
+});

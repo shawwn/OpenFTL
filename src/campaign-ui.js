@@ -4,7 +4,7 @@
 import {
   newRun, canJump, jump, nextSector, applyEffects, meetsReq, upgradeCost, upgradeSystem,
   reactorCost, upgradeReactor, storeStock, buySupply, buyWeapon, sellCargo, unequipWeapon, addWeapon,
-  PRICES, SECTORS, FLEET, overtaken, fleetShip, bossPhases,
+  PRICES, SECTORS, FLEET, overtaken, fleetShip, bossPhases, storeExtras, buyDrone, hireCrew, repairAll,
 } from './campaign.js';
 import { readEvent, rollReward } from './events.js';
 import { child } from './xml.js';
@@ -330,6 +330,19 @@ function storeScreen(b) {
     html += row(`Missiles (have ${ship.missiles})`, `${PRICES.missiles}`, 'missiles', r.scrap >= PRICES.missiles);
     html += row(`Drone parts (have ${ship.droneParts})`, `${PRICES.drones}`, 'drones', r.scrap >= PRICES.drones);
     html += row(`Repair 1 hull (${ship.hull}/${ship.maxHull})`, `${PRICES.hullPoint}`, 'hull', r.scrap >= PRICES.hullPoint && ship.hull < ship.maxHull);
+    const missing = ship.maxHull - ship.hull;
+    if (missing > 1) html += row('Repair all you can afford', `${Math.min(missing, Math.floor(r.scrap / PRICES.hullPoint)) * PRICES.hullPoint}`, 'repairall', r.scrap >= PRICES.hullPoint);
+    const extra = storeExtras(r, b);
+    for (const cls of extra.crew) {
+      html += row(`Hire a ${esc(cls)} crew member (${ship.interior.crew.length} aboard)`, `${PRICES.crew}`, `c:${cls}`, r.scrap >= PRICES.crew);
+    }
+    if (extra.drones.length) {
+      html += '</div><h3>Drones</h3><div class="shop">';
+      for (const name of extra.drones) {
+        const d = r.data.dronesBP.get(name);
+        if (d) html += row(`${esc(d.title)} <small>${d.power}P</small>`, `${d.cost}`, `d:${name}`, r.scrap >= d.cost && ship.drones.length < (ship.bp.droneSlots || 2));
+      }
+    }
     html += '</div><h3>Weapons</h3><div class="shop">';
     for (const name of stock) {
       const w = r.data.weapons.get(name);
@@ -352,6 +365,9 @@ function storeScreen(b) {
         const a = btn.dataset.act ?? '';
         if (a.startsWith('w:')) buyWeapon(r, b, a.slice(2));
         else if (a.startsWith('s:')) sellCargo(r, Number(a.slice(2)));
+        else if (a.startsWith('d:')) buyDrone(r, b, a.slice(2));
+        else if (a.startsWith('c:')) hireCrew(r, b, a.slice(2));
+        else if (a === 'repairall') repairAll(r);
         else buySupply(r, /** @type {any} */ (a));
         drawMap();
         render();

@@ -6,6 +6,7 @@
 import { addCrew } from './interior.js';
 import { clampPower } from './combat.js';
 import { crewName } from './names.js';
+import { makeDrone } from './drones.js';
 
 /** @typedef {import('./data.js').GameData} GameData */
 /** @typedef {import('./events.js').EventDB} EventDB */
@@ -13,7 +14,7 @@ import { crewName } from './names.js';
 /** @typedef {import('./combat.js').Ship} Ship */
 
 export const PRICES = {
-  fuel: 3, missiles: 6, drones: 8, hullPoint: 2, // estimates
+  fuel: 3, missiles: 6, drones: 8, hullPoint: 2, crew: 45, // estimates
   systemFallback: (/** @type {number} */ level) => 15 + level * 10, // used when the data has no upgrade costs
   sellFraction: 0.5,
 };
@@ -27,7 +28,7 @@ export const FLEET = { start: -0.3, step: 0.1, fuelReward: 1, sectorBonus: 2 };
 
 /**
  * @typedef {{id: number, x: number, y: number, event: string, visited: boolean, start: boolean, exit: boolean,
- *   store: boolean, stock: string[] | null}} Beacon
+ *   store: boolean, stock: string[] | null, droneStock?: string[], crewStock?: string[]}} Beacon
  * @typedef {{
  *   data: GameData, events: EventDB, ship: Ship, rng: () => number,
  *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
@@ -350,6 +351,54 @@ export function buySupply(run, what) {
   else run.fuel += 1;
   run.scrap -= price;
   return true;
+}
+
+/** Drones and crew for hire at a store, picked once. @param {Run} run @param {Beacon} b */
+export function storeExtras(run, b) {
+  if (!b.droneStock) {
+    const pool = run.ship.systems.has('drones')
+      ? [...run.data.dronesBP.values()].filter((d) => d.cost > 0 && d.rarity > 0 && d.type !== 'HACKING') : [];
+    b.droneStock = pool.length ? [pool[Math.floor(run.rng() * pool.length)].name] : [];
+  }
+  if (!b.crewStock) {
+    const classes = [...run.data.crewClasses].filter((c) => run.data.image && c !== 'battle' && c !== 'drone');
+    const pick = classes.length ? classes : ['human'];
+    b.crewStock = [pick[Math.floor(run.rng() * pick.length)]];
+  }
+  return { drones: b.droneStock, crew: b.crewStock };
+}
+
+/** @param {Run} run @param {Beacon} b @param {string} name */
+export function buyDrone(run, b, name) {
+  const d = run.data.dronesBP.get(name);
+  if (!d || run.scrap < d.cost || !b.droneStock?.includes(name)) return false;
+  if (run.ship.drones.length >= (run.ship.bp.droneSlots || 2)) return false;
+  run.scrap -= d.cost;
+  b.droneStock = b.droneStock.filter((n) => n !== name);
+  run.ship.drones.push(makeDrone(d, d.weapon ? run.data.weapons.get(d.weapon) ?? null : null));
+  return true;
+}
+
+/** @param {Run} run @param {Beacon} b @param {string} cls */
+export function hireCrew(run, b, cls) {
+  if (run.scrap < PRICES.crew || !b.crewStock?.includes(cls)) return null;
+  const room = run.ship.layout.rooms[Math.floor(run.rng() * run.ship.layout.rooms.length)]?.id ?? 0;
+  const c = addCrew(run.ship.interior, cls, room, crewName(run.rng));
+  if (!c) return null;
+  run.scrap -= PRICES.crew;
+  b.crewStock = b.crewStock.filter((n) => n !== cls);
+  return c;
+}
+
+/** Repair as much hull as scrap allows. @param {Run} run */
+export function repairAll(run) {
+  let n = 0;
+  while (run.ship.hull < run.ship.maxHull && run.scrap >= PRICES.hullPoint) {
+    run.ship.hull += 1;
+    run.scrap -= PRICES.hullPoint;
+    n++;
+  }
+  return n;
 }
 
 /** @param {Run} run @param {Beacon} b @param {string} name */
