@@ -553,3 +553,13 @@ test('the offline cache lists every app file', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
   assert.equal(manifest.display, 'standalone');
 });
+
+test('charge weapons can fire early with the charges they hold', async () => {
+  const { d, p, e, world } = await setup(71);
+  const { fireEarly, storedCharges } = await import('../src/combat.js');
+  p.weapons = [{ bp: d.weapons.get('TEST_CHARGER'), powered: true, charge: 6.5, target: e.layout.rooms[0].id, fireT: 0 }];
+  assert.equal(storedCharges(p.weapons[0]), 2);
+  assert.ok(fireEarly(world, p, 0));
+  assert.equal(world.projectiles.length, 2);
+  assert.equal(p.weapons[0].charge, 0);
+});

@@ -502,6 +502,23 @@ export function fullCharge(w) {
   return weaponStats(w).cooldown * Math.max(1, w.bp.chargeLevels || 1);
 }
 
+/** Charges a charge weapon holds right now. @param {Weapon} w */
+export function storedCharges(w) {
+  return Math.min(w.bp.chargeLevels || 1, Math.floor(w.charge / weaponStats(w).cooldown + 1e-9));
+}
+
+/**
+ * Fire a charge weapon before it is full, using the charges it has.
+ * @param {World} world @param {Ship} ship @param {number} i
+ */
+export function fireEarly(world, ship, i) {
+  const w = ship.weapons[i];
+  if (!w || !w.powered || (w.bp.chargeLevels || 1) <= 1 || w.target === null) return false;
+  if (storedCharges(w) < 1 || ship.missiles < w.bp.missiles) return false;
+  fire(world, ship, i);
+  return true;
+}
+
 /** @param {Weapon} w @param {Ship} ship */
 export function weaponReady(w, ship) {
   return w.powered && w.charge >= fullCharge(w) && ship.missiles >= w.bp.missiles;
@@ -516,7 +533,7 @@ function fire(world, ship, i) {
   const st = weaponStats(w);
   const isBeam = w.bp.type === 'BEAM';
   // Charge weapons fire one volley per stored charge level.
-  const volleys = Math.max(1, w.bp.chargeLevels || 1);
+  const volleys = Math.max(1, Math.min(w.bp.chargeLevels || 1, Math.floor(w.charge / st.cooldown + 1e-9)));
   const shots = isBeam ? 1 : st.shots * volleys;
   for (let k = 0; k < shots; k++) {
     /** @type {Projectile} */

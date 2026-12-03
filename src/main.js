@@ -4,7 +4,7 @@ import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
-  gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower, fullCharge, weaponStats,
+  gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower, fullCharge, weaponStats, fireEarly, storedCharges,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -466,6 +466,12 @@ function selectWeapon(i) {
   const w = player.weapons[i];
   if (!w) return;
   selectedCrew = null;
+  // A partly charged charge weapon that is already aimed fires what it has.
+  if (selected !== i && w.target !== null && (w.bp.chargeLevels || 1) > 1 && !weaponReady(w, player)
+    && storedCharges(w) >= 1 && fireEarly(world, player, i)) {
+    flash('Fired early');
+    return;
+  }
   if (selected === i) {
     selected = null;
     return;
