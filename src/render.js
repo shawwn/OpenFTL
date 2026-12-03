@@ -5,6 +5,7 @@
 import { TILE } from './data.js';
 import { RULES, systemInRoom, maxShieldLayers, capacity } from './combat.js';
 import { doorOpen, isAirlock, tileCenter } from './interior.js';
+import { internalRoom } from './drones.js';
 
 /** @typedef {import('./combat.js').Ship} Ship */
 /** @typedef {import('./combat.js').World} World */
@@ -52,11 +53,53 @@ export async function loadShipArt(data, ship) {
     art.weapons.push({ anim: wa, sheet, img, proj: pa && psheet && pimg ? { anim: pa, sheet: psheet, img: pimg } : null });
   }
   for (const c of ship.interior.crew) await ensureCrewArt(data, c.cls);
+  for (const d of ship.drones) {
+    if (d.bp.droneImage && !droneArt.has(d.bp.droneImage)) {
+      droneArt.set(d.bp.droneImage, await data.image(data.findPath([`img/ship/drones/${d.bp.droneImage}_base.png`])));
+    }
+  }
   ship.art = art;
 }
 
 /** Crew sprites by species, shared by both ships so boarders draw correctly. */
 const crewArt = new Map();
+/** Drone sprites by image name. */
+const droneArt = new Map();
+
+/**
+ * Drones flying outside: attack drones circle the enemy, guard drones circle their own ship.
+ * @param {CanvasRenderingContext2D} ctx @param {World} world
+ */
+function drawDrones(ctx, world) {
+  for (const ship of world.ships) {
+    const foe = world.ships.find((x) => x !== ship);
+    for (const d of ship.drones) {
+      if (!d.powered) continue;
+      const t = d.bp.type;
+      const outside = t === 'COMBAT' || t === 'BEAM' || t === 'DEFENSE' || t === 'SHIP_REPAIR';
+      const around = t === 'DEFENSE' || t === 'SHIP_REPAIR' ? ship : foe;
+      let p;
+      if (outside && around?.view) {
+        const c = center(around);
+        const b = localBounds(around);
+        const r = (Math.max(b.w, b.h) / 2 + 30) * around.view.s;
+        p = { x: c.x + Math.cos(d.angle) * r, y: c.y + Math.sin(d.angle) * r * 0.7 };
+      } else if (!outside && ship.view && (t === 'BATTLE' || t === 'REPAIR')) {
+        const room = internalRoom(ship, d);
+        p = roomPoint(ship, room, { x: 0.3, y: 0.7 });
+      } else continue;
+      const im = droneArt.get(d.bp.droneImage);
+      const size = 26 * (around?.view?.s ?? ship.view?.s ?? 1) + 8;
+      if (im) ctx.drawImage(im, p.x - size / 2, p.y - size / 2, size, size);
+      else {
+        ctx.fillStyle = t === 'DEFENSE' ? '#7fd0ff' : t === 'COMBAT' || t === 'BEAM' ? '#ffb347' : '#b6ff6b';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, size / 3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+}
 
 /** @param {GameData} data @param {string} cls */
 export async function ensureCrewArt(data, cls) {
@@ -498,6 +541,12 @@ function drawEvents(ctx, world) {
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
       ctx.fill();
       if (e.weapon?.type === 'BEAM' && age < 0.8) beam(ctx, e.ship, e.room ?? 0, 1 - age / 0.8);
+    } else if (e.type === 'intercept' && age < 0.5) {
+      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
+      ctx.fillStyle = `rgba(255,255,200,${1 - age / 0.5})`;
+      ctx.beginPath();
+      ctx.arc(p.x - 40, p.y - 40, 8 + age * 30, 0, Math.PI * 2);
+      ctx.fill();
     } else if (e.type === 'shield' && age < 0.5) {
       const p = roomPoint(e.ship, e.room ?? 0, e.aim);
       ctx.strokeStyle = `rgba(140,210,255,${1 - age / 0.5})`;
@@ -578,6 +627,7 @@ export function render(ctx, world, layout, ui) {
   }
   drawShip(ctx, player, world.time, { targeting: false, targets: new Map(), selectedCrew: ui.selectedCrew ?? null, sensors: ui.sensors });
   if (enemy) drawShip(ctx, enemy, world.time, ui);
+  drawDrones(ctx, world);
   drawProjectiles(ctx, world);
   drawEvents(ctx, world);
 }

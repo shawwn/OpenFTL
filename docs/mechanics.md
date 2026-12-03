@@ -66,3 +66,11 @@ Sensors and cloaking:
   shortens the cloak, and a level 1 cloak lasts 5 seconds.
 * Estimates: cloak length at levels 2 and 3 (10 s, 15 s), cloak recharge (20 s), and how much each volley
   fired while cloaked shortens it.
+
+Drones:
+
+* Drone types, power, firing cooldown and the weapon a drone fires come from the drone blueprints.
+* game: boarding drones have 150 health and breach the room they land in.
+* Estimates: attack drone cooldown when the blueprint has none (3 s), defense drone reaction time (1.2 s) and
+  which shots it can stop (missiles, bombs and asteroids; lasers too for 2+ power defense drones), repair drone
+  speed, hull repair drone speed and total, and how many drone parts enemies carry.

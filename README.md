@@ -16,6 +16,7 @@ OpenFTL contains **no game content**. It plays using the data file from your own
 ### Controls
 
 * **Systems**: `+` and `−` add or remove reactor power. Shields take power in pairs (two bars per shield layer).
+* **Drones**: drone cards sit after the weapons in the Weapons tab; tap one to launch or power it (the first launch in a fight uses a drone part).
 * **Weapons**: tap a weapon card, then tap a room on the enemy ship to aim. The round button powers a weapon on or off. With **Autofire** on, weapons keep firing at their target.
 * **Crew**: tap a crew member (on the ship or in the Crew tab), then tap a room to send them there. Crew fight fires, patch breaches and repair systems in the room they are in. Someone has to be at the helm for the ship to dodge; crew at stations also speed up weapons, shields and engines.
 * **Teleporter** (ships that have one): put crew in the teleporter room, then use Send crew in the Crew tab and tap an enemy room. Recall brings them back once it recharges. Crew still aboard an enemy ship when it breaks apart are lost.
@@ -49,7 +50,9 @@ This is the first playable slice: one ship against one enemy.
 * Sensors: what you can see inside your own ship and the enemy's, and enemy weapon charge at the top level
 * Cloaking: a Cloak button in fights for ships that have it; the enemy uses it too
 
-Not yet: drones, augments, hacking, mind control and other advanced systems, weapons, repair and combat skills, sound and music.
+* Drones from your drone blueprints: attack and beam drones, defense drones that shoot down missiles and asteroids, anti-personnel and system repair drones, hull repair drones, and boarding drones; launching uses a drone part. Hacking drones are not supported yet
+
+Not yet: augments, hacking, mind control and other advanced systems, weapons, repair and combat skills, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

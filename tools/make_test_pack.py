@@ -55,6 +55,20 @@ BLUEPRINTS = """
   <image>test_bolt</image>
   <weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
+<droneBlueprint name="TEST_COMBAT_DRONE">
+  <type>COMBAT</type><title>Placeholder Attack Drone</title><short>Attack</short>
+  <power>1</power><cooldown>2</cooldown><speed>12</speed><droneImage>test_drone</droneImage>
+  <weaponBlueprint>TEST_DRONE_LASER</weaponBlueprint><cost>40</cost><rarity>1</rarity>
+</droneBlueprint>
+<droneBlueprint name="TEST_DEFENSE_DRONE">
+  <type>DEFENSE</type><title>Placeholder Guard Drone</title><short>Guard</short>
+  <power>1</power><cost>40</cost><rarity>1</rarity><droneImage>test_drone</droneImage>
+</droneBlueprint>
+<weaponBlueprint name="TEST_DRONE_LASER">
+  <type>LASER</type><title>Drone Zapper</title><short>Zapper</short>
+  <damage>1</damage><shots>1</shots><sp>0</sp><cooldown>2</cooldown><power>0</power>
+  <image>test_bolt</image><weaponArt>test_gun</weaponArt>
+</weaponBlueprint>
 <systemBlueprint name="shields">
   <type>shields</type><maxPower>8</maxPower>
   <upgradeCost><level>20</level><level>30</level><level>40</level><level>50</level></upgradeCost>
@@ -75,7 +89,13 @@ BLUEPRINTS = """
     <doors power="1" room="6" start="true"/>
     <teleporter power="1" room="7" start="true"/>
     <sensors power="2" room="8" start="true"/>
+    <drones power="2" room="9" start="true"/>
   </systemList>
+  <droneSlots>2</droneSlots>
+  <droneList drones="3" count="2">
+    <drone name="TEST_COMBAT_DRONE"/>
+    <drone name="TEST_DEFENSE_DRONE"/>
+  </droneList>
   <weaponSlots>4</weaponSlots>
   <weaponList missiles="8" count="3">
     <weapon name="TEST_LASER"/>
@@ -187,8 +207,8 @@ EVENT_SHIPS = """
 
 # Player ship: a 6 x 3 tile arrangement. Rooms: id x y w h.
 TESTBED_ROOMS = [(0, 6, 1, 1, 1), (1, 4, 0, 2, 1), (2, 0, 1, 2, 1), (3, 4, 2, 2, 1),
-                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1), (7, 0, 2, 2, 1), (8, 6, 0, 1, 1)]
-TESTBED_DOORS = [(6, 0, 1, 8, 1), (0, 2, 2, 7, 0), (0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
+                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1), (7, 0, 2, 2, 1), (8, 6, 0, 1, 1), (9, 2, 3, 2, 1)]
+TESTBED_DOORS = [(2, 3, 5, 9, 0), (6, 0, 1, 8, 1), (0, 2, 2, 7, 0), (0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
 # Enemy: tall arrangement.
 RAIDER_ROOMS = [(0, 1, 0, 1, 1), (1, 0, 1, 2, 1), (2, 0, 4, 2, 1), (3, 0, 2, 2, 2), (4, 2, 2, 1, 2), (5, 2, 4, 1, 1)]
 RAIDER_DOORS = [(2, 4, 2, 5, 1), (0, 1, 1, -1, 1), (1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]
@@ -221,6 +241,13 @@ def hull_image(w, h, color):
     im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     d.rounded_rectangle([4, 4, w - 5, h - 5], radius=min(w, h) // 3, fill=color, outline=(220, 225, 240, 255), width=4)
+    return im
+
+
+def drone_img():
+    im = Image.new("RGBA", (30, 30), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.regular_polygon((15, 15, 13), 6, fill=(200, 210, 120, 255), outline=(60, 60, 40, 255))
     return im
 
 
@@ -269,6 +296,7 @@ def files():
         "img/weapons/test_rocket.png": png(rocket),
         "img/ship/interior/test_room.png": png(room),
         "img/people/human_base.png": png(person),
+        "img/ship/drones/test_drone_base.png": png(drone_img()),
     }
     return data, res
 

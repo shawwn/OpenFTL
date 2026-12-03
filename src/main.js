@@ -4,7 +4,7 @@ import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
-  gatherCrew, setHazard, cloak, cloakReady, sensorLevel,
+  gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -331,6 +331,22 @@ function buildPanel() {
     div.onclick = () => selectWeapon(i);
     wEl.append(div);
   });
+  player.drones.forEach((d, i) => {
+    const div = document.createElement('div');
+    div.className = 'wpn drone';
+    div.dataset.drone = String(i);
+    div.innerHTML = `<div class="t">${escapeHtml(d.bp.short)}</div><div class="m"></div>`;
+    div.onclick = () => {
+      if (d.powered) setDronePower(player, i, false);
+      else if (!setDronePower(player, i, true)) {
+        const ds = player.systems.get('drones');
+        flash(d.bp.type === 'HACKING' ? 'This drone type is not supported yet'
+          : !d.deployed && player.droneParts <= 0 ? 'No drone parts left'
+          : ds && capacity(ds) <= 0 ? 'Drone control is down' : 'Not enough power');
+      }
+    };
+    wEl.append(div);
+  });
   buildCrewRow();
   const af = /** @type {HTMLInputElement} */ ($('autofire'));
   af.checked = player.autofire;
@@ -445,7 +461,8 @@ function updatePanel() {
     if (!s) continue;
     const isSub = SUBSYSTEMS.has(s.name);
     const on = isSub ? capacity(s) : s.name === 'weapons'
-      ? player.weapons.reduce((a, w) => a + (w.powered ? w.bp.power : 0), 0) : s.power;
+      ? player.weapons.reduce((a, w) => a + (w.powered ? w.bp.power : 0), 0)
+      : s.name === 'drones' ? player.drones.reduce((a, d) => a + (d.powered ? d.bp.power : 0), 0) : s.power;
     let bars = '';
     for (let k = 0; k < s.level; k++) {
       const cls = k >= s.level - s.damage ? 'dmg' : k >= s.level - s.damage - s.ion ? 'ion' : k < on ? 'on' : '';
@@ -468,6 +485,14 @@ function updatePanel() {
     /** @type {HTMLElement} */ (c.querySelector('.m')).textContent = bits.join(' · ');
     /** @type {HTMLElement} */ (c.querySelector('.chg > i')).style.width = `${(w.charge / w.bp.cooldown) * 100}%`;
   });
+  for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('weapons').querySelectorAll('.drone'))) {
+    const d = player.drones[Number(div.dataset.drone)];
+    if (!d) continue;
+    div.classList.toggle('on', d.powered);
+    div.classList.toggle('off', !d.powered);
+    /** @type {HTMLElement} */ (div.querySelector('.m')).textContent =
+      `${d.bp.power}P \u00b7 ${d.powered ? 'active' : d.deployed ? 'tap to power' : `launch (${player.droneParts} parts)`}`;
+  }
   const chips = /** @type {NodeListOf<HTMLElement>} */ ($('crew').querySelectorAll('.crew'));
   const alive = new Map(myCrew().map((m) => [String(m.c.id), m]));
   if (chips.length !== alive.size) buildCrewRow();

@@ -45,7 +45,7 @@ for (const [label, files] of [
     assert.deepEqual(d.expandList('TEST_ENEMY_WEAPONS'), ['TEST_LASER', 'TEST_ION', 'TEST_MISSILE']);
     assert.ok(d.weaponAnims.get('test_gun'));
     const lay = await d.layout('testbed');
-    assert.equal(lay.rooms.length, 9);
+    assert.equal(lay.rooms.length, 10);
     assert.equal(lay.mounts.length, 3);
     assert.equal(lay.hull.w, 330);
     assert.equal(d.shipImagePath('raider'), 'img/ships_glow/raider_base.png');
@@ -462,4 +462,29 @@ test('sensor levels: manning adds one, nebulas blind them', async () => {
   assert.equal(sensorLevel(world, p), 3);
   setHazard(world, 'nebula');
   assert.equal(sensorLevel(world, p), 0);
+});
+
+import { setDronePower } from '../src/combat.js';
+
+test('drones: launching uses a part, combat drones attack, defense drones stop missiles', async () => {
+  const { d, p, e, world } = await setup(41);
+  assert.equal(d.dronesBP.get('TEST_COMBAT_DRONE').weapon, 'TEST_DRONE_LASER');
+  assert.equal(p.drones.length, 2);
+  assert.equal(p.droneParts, 3);
+  setSystemPower(p, 'medbay', 0);
+  assert.ok(setDronePower(p, 0, true));
+  assert.equal(p.droneParts, 2);
+  e.systems.get('engines').power = 0;
+  e.shieldLayers = 0; e.systems.get('shields').power = 0;
+  const hull = e.hull;
+  tick(world, 5);
+  assert.ok(e.hull < hull, 'attack drone hit the enemy');
+  // Defense drone vs an incoming missile.
+  setDronePower(p, 0, false);
+  assert.ok(setDronePower(p, 1, true));
+  const missile = d.weapons.get('TEST_MISSILE');
+  world.projectiles.push({ from: e, to: p, weapon: missile, weaponIndex: -1, room: p.layout.rooms[0].id, t: 0, delay: 0, aim: { x: 0.5, y: 0.5 } });
+  const ph = p.hull;
+  tick(world, 1.5);
+  assert.equal(p.hull, ph, 'missile was shot down');
 });

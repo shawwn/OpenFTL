@@ -158,3 +158,4 @@ button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; borde
 #hazard { position: absolute; left: 50%; transform: translateX(-50%); top: 96px; padding: 3px 10px; border-radius: 10px;
   background: rgba(255,120,40,0.85); color: #1a0800; font-size: 12px; font-weight: 700; pointer-events: none; }
 #cloak.ready { background: #7fb6ff; color: #04122a; border: 0; }
+.wpn.drone { min-width: 84px; flex: 0 1 100px; border-style: dashed; }

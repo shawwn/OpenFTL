@@ -12,6 +12,7 @@ import {
   buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR, skillLevel,
   transferCrew,
 } from './interior.js';
+import { makeDrone, dronePower, powerDrone, unpowerDrone, stepDrones } from './drones.js';
 
 // Values marked "game" match published descriptions of the original game's
 // rules (see docs/mechanics.md). The rest are this engine's estimates.
@@ -59,7 +60,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
  *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
- *   cloakT: number, cloakCd: number,
+ *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
@@ -105,6 +106,18 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   const weapons = names.map((n) => ({
     bp: /** @type {WeaponBP} */ (data.weapons.get(n)), powered: false, charge: 0, target: null, fireT: 0,
   }));
+  /** @type {string[]} */
+  let droneNames = bp.drones.filter((n) => data.dronesBP.has(n));
+  if (!droneNames.length && bp.droneLoad && systems.has('drones')) {
+    const pool = (data.lists.get(bp.droneLoad) ?? []).filter((n) => data.dronesBP.has(n));
+    if (pool.length) droneNames = [pool[Math.floor(rng() * pool.length)]];
+  }
+  const drones = systems.has('drones') ? droneNames.map((n) => {
+    const dbp = /** @type {any} */ (data.dronesBP.get(n));
+    return makeDrone(dbp, dbp.weapon ? data.weapons.get(dbp.weapon) ?? null : null);
+  }) : [];
+  let droneParts = bp.droneParts;
+  if (side === 'enemy' && !droneParts && drones.length) droneParts = 3; // estimate
   let missiles = bp.missiles;
   if (side === 'enemy' && !missiles && weapons.some((w) => w.bp.missiles > 0)) missiles = 8;
 
@@ -123,7 +136,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -140,7 +153,7 @@ export function usedPower(ship) {
   let n = 0;
   for (const s of ship.systems.values()) {
     if (SUBSYSTEMS.has(s.name)) continue;
-    n += s.name === 'weapons' ? weaponPower(ship) : s.power;
+    n += s.name === 'weapons' ? weaponPower(ship) : s.name === 'drones' ? dronePower(ship) : s.power;
   }
   return n;
 }
@@ -158,7 +171,7 @@ export function freePower(ship) {
 /** Absolute setter: ask for a power level, get the closest allowed. @param {Ship} ship @param {string} name @param {number} want */
 export function setSystemPower(ship, name, want) {
   const s = ship.systems.get(name);
-  if (!s || SUBSYSTEMS.has(name) || name === 'weapons') return;
+  if (!s || SUBSYSTEMS.has(name) || name === 'weapons' || name === 'drones') return;
   const max = Math.min(capacity(s), s.power + freePower(ship));
   s.power = Math.max(0, Math.min(want, max));
 }
@@ -179,12 +192,22 @@ export function setWeaponPower(ship, i, on) {
   return true;
 }
 
+/** @param {Ship} ship @param {number} i @param {boolean} on */
+export function setDronePower(ship, i, on) {
+  const ds = ship.systems.get('drones');
+  if (!ds) return false;
+  if (!on) { unpowerDrone(ship, i); return true; }
+  return powerDrone(ship, i, capacity(ds) - dronePower(ship), freePower(ship));
+}
+
 /** Drop power that no longer fits after damage or ion. @param {Ship} ship */
 export function clampPower(ship) {
   for (const s of ship.systems.values()) {
     if (SUBSYSTEMS.has(s.name)) continue;
     if (s.name === 'weapons') {
       for (let i = ship.weapons.length - 1; i >= 0 && weaponPower(ship) > capacity(s); i--) ship.weapons[i].powered = false;
+    } else if (s.name === 'drones') {
+      for (let i = ship.drones.length - 1; i >= 0 && dronePower(ship) > capacity(s); i--) ship.drones[i].powered = false;
     } else if (s.power > capacity(s)) s.power = capacity(s);
   }
   ship.shieldLayers = Math.min(ship.shieldLayers, maxShieldLayers(ship));
@@ -194,6 +217,9 @@ export function clampPower(ship) {
 export function autoPower(ship) {
   for (const s of ship.systems.values()) if (!SUBSYSTEMS.has(s.name)) s.power = 0;
   for (const w of ship.weapons) w.powered = false;
+  const wasOut = ship.drones.map((d) => d.powered);
+  for (const d of ship.drones) d.powered = false;
+  if (ship.side === 'player') ship.drones.forEach((d, i) => { if (wasOut[i]) d.deployed = true; });
   const order = [...POWER_ORDER, ...ship.systems.keys()];
   const seen = new Set();
   for (const name of order) {
@@ -201,6 +227,11 @@ export function autoPower(ship) {
     seen.add(name);
     if (name === 'weapons') {
       ship.weapons.forEach((_, i) => setWeaponPower(ship, i, true));
+      continue;
+    }
+    if (name === 'drones') {
+      // Keep drones that are already out; launch others only when the AI decides.
+      ship.drones.forEach((d, i) => { if (d.deployed && ship.side === 'enemy') setDronePower(ship, i, true); });
       continue;
     }
     const s = ship.systems.get(name);
@@ -522,6 +553,7 @@ function resolve(world, p) {
 /** A ship breaks apart; anyone from the other side still aboard is lost. @param {World} world @param {Ship} ship @param {any} ev */
 function destroy(world, ship, ev) {
   ship.dead = true;
+  for (const d of ship.drones) d.powered = false;
   ship.lostBy = 'hull';
   ship.interior.crew = ship.interior.crew.filter((c) => c.team === ship.side);
   world.events.push({ ...ev, type: 'destroyed' });
@@ -643,6 +675,27 @@ export function step(world, dt, ai) {
     if (tele && tele.power > 0 && capacity(tele) > 0) {
       const sec = RULES.teleportSec[Math.min(capacity(tele), RULES.teleportSec.length - 1)] || 20;
       ship.teleT = Math.min(1, ship.teleT + dt / sec);
+    }
+    // Drones
+    if (ship.drones.length) {
+      stepDrones(world, ship, dt, {
+        other: other(world, ship),
+        launch: (from, weapon, room) => {
+          const target = other(world, from);
+          if (!target) return;
+          world.projectiles.push({
+            from, to: target, weapon, weaponIndex: -1, room, t: 0, delay: 0,
+            aim: { x: 0.25 + world.rng() * 0.5, y: 0.25 + world.rng() * 0.5 },
+          });
+        },
+        repair: (room, amount) => {
+          const sys = systemInRoom(ship, room);
+          if (!sys || sys.damage <= 0) return false;
+          sys.repairT += amount;
+          if (sys.repairT >= 1) { sys.repairT = 0; sys.damage -= 1; }
+          return true;
+        },
+      });
     }
     // Weapons. A cloaked opponent stops them from charging.
     const foeCloaked = (other(world, ship)?.cloakT ?? 0) > 0;

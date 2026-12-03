@@ -28,6 +28,9 @@ try:
             page.wait_for_selector("#game:not([hidden])", timeout=10000)
             page.wait_for_timeout(1500)
             # Select weapon 1 and tap the enemy shields room.
+            page.evaluate("() => { const p = window.openftl.world.ships[0]; p.systems.get('medbay').power = 0; }")
+            page.click("#weapons .drone >> nth=0")
+            print(name, "drone powered:", page.evaluate("() => window.openftl.world.ships[0].drones[0].powered"))
             page.click("#weapons .wpn >> nth=0")
             pt = page.evaluate("""() => {
               const w = window.openftl.world, e = w.ships[1], v = e.view;

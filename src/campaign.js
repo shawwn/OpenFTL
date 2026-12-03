@@ -31,7 +31,7 @@ export const FLEET = { start: -0.3, step: 0.1, fuelReward: 1, sectorBonus: 2 };
  *   data: GameData, events: EventDB, ship: Ship, rng: () => number,
  *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
  *   beacons: Beacon[], links: Map<number, Set<number>>, at: number,
- *   fuel: number, scrap: number, drones: number, cargo: string[], over: '' | 'won' | 'lost',
+ *   fuel: number, scrap: number, cargo: string[], over: '' | 'won' | 'lost',
  *   fleetX: number,
  * }} Run
  */
@@ -41,7 +41,7 @@ export function newRun(data, events, ship, rng) {
   /** @type {Run} */
   const run = {
     data, events, ship, rng, sectorIndex: 0, sectorTitle: '', usedSectors: new Set(),
-    beacons: [], links: new Map(), at: 0, fuel: 16, scrap: 30, drones: 2, cargo: [], over: '',
+    beacons: [], links: new Map(), at: 0, fuel: 16, scrap: 30, cargo: [], over: '',
     fleetX: FLEET.start,
   };
   generateSector(run);
@@ -190,11 +190,16 @@ export function applyEffects(run, effects) {
   const lines = [];
   const ship = run.ship;
   for (const e of effects) {
-    if (e.kind === 'scrap' || e.kind === 'fuel' || e.kind === 'drones') {
+    if (e.kind === 'scrap' || e.kind === 'fuel') {
       const before = run[e.kind];
       run[e.kind] = Math.max(0, before + e.amount);
       const d = run[e.kind] - before;
-      if (d) lines.push(`${d > 0 ? '+' : ''}${d} ${e.kind === 'drones' ? 'drone parts' : e.kind}`);
+      if (d) lines.push(`${d > 0 ? '+' : ''}${d} ${e.kind}`);
+    } else if (e.kind === 'drones') {
+      const before = ship.droneParts;
+      ship.droneParts = Math.max(0, before + e.amount);
+      const d = ship.droneParts - before;
+      if (d) lines.push(`${d > 0 ? '+' : ''}${d} drone parts`);
     } else if (e.kind === 'missiles') {
       const before = ship.missiles;
       ship.missiles = Math.max(0, before + e.amount);
@@ -323,7 +328,8 @@ export function buySupply(run, what) {
     if (run.ship.hull >= run.ship.maxHull) return false;
     run.ship.hull += 1;
   } else if (what === 'missiles') run.ship.missiles += 1;
-  else run[what] += 1;
+  else if (what === 'drones') run.ship.droneParts += 1;
+  else run.fuel += 1;
   run.scrap -= price;
   return true;
 }

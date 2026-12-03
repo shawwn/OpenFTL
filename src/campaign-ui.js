@@ -86,7 +86,7 @@ function drawMap() {
   $('run-title').textContent = `Sector ${r.sectorIndex + 1} of ${SECTORS}: ${r.sectorTitle}`;
   $('run-stats').innerHTML = [
     `Hull <b>${ship.hull}/${ship.maxHull}</b>`, `Fuel <b>${r.fuel}</b>`, `Scrap <b>${r.scrap}</b>`,
-    `Missiles <b>${ship.missiles}</b>`, `Drone parts <b>${r.drones}</b>`, `Crew <b>${ship.interior.crew.length}</b>`,
+    `Missiles <b>${ship.missiles}</b>`, `Drone parts <b>${ship.droneParts}</b>`, `Crew <b>${ship.interior.crew.length}</b>`,
   ].join(' ');
   const here = r.beacons[r.at];
   if (!busy) saveRun(r);
@@ -311,7 +311,7 @@ function storeScreen(b) {
       `<div class="shoprow"><span>${label}</span><button data-act="${act}" ${ok ? '' : 'disabled'}>${price}</button></div>`;
     html += row(`Fuel (have ${r.fuel})`, `${PRICES.fuel}`, 'fuel', r.scrap >= PRICES.fuel);
     html += row(`Missiles (have ${ship.missiles})`, `${PRICES.missiles}`, 'missiles', r.scrap >= PRICES.missiles);
-    html += row(`Drone parts (have ${r.drones})`, `${PRICES.drones}`, 'drones', r.scrap >= PRICES.drones);
+    html += row(`Drone parts (have ${ship.droneParts})`, `${PRICES.drones}`, 'drones', r.scrap >= PRICES.drones);
     html += row(`Repair 1 hull (${ship.hull}/${ship.maxHull})`, `${PRICES.hullPoint}`, 'hull', r.scrap >= PRICES.hullPoint && ship.hull < ship.maxHull);
     html += '</div><h3>Weapons</h3><div class="shop">';
     for (const name of stock) {
