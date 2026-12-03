@@ -1,0 +1,11 @@
+{
+  "name": "openftl",
+  "private": true,
+  "type": "module",
+  "description": "An open source engine for FTL: Faster Than Light that runs in the browser using your own game data.",
+  "scripts": {
+    "fixtures": "python3 tools/make_test_pack.py test/fixtures",
+    "test": "npm run fixtures && node --test test/*.test.js",
+    "serve": "python3 -m http.server 8080"
+  }
+}

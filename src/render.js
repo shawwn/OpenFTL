@@ -1,0 +1,470 @@
+// @ts-check
+// Canvas renderer. Ship art and animations come from the player's data file;
+// everything else (space backdrop, effects, overlays) is drawn here.
+
+import { TILE } from './data.js';
+import { RULES, systemInRoom, maxShieldLayers, capacity } from './combat.js';
+
+/** @typedef {import('./combat.js').Ship} Ship */
+/** @typedef {import('./combat.js').World} World */
+/** @typedef {import('./data.js').GameData} GameData */
+/** @typedef {{x: number, y: number, w: number, h: number}} Rect */
+/** @typedef {ImageBitmap | HTMLImageElement} Img */
+
+export const SYSTEM_COLORS = {
+  shields: '#4fb3ff', engines: '#ffb347', weapons: '#ff6b6b', oxygen: '#9be37a', pilot: '#e0e0ff',
+  medbay: '#7fffd4', sensors: '#c9a0ff', doors: '#b0b0b0', drones: '#f5e663', clonebay: '#7fffd4',
+  teleporter: '#ff9be0', cloaking: '#a0c4ff', hacking: '#90ee90', mind: '#dda0dd', battery: '#ffd700', artillery: '#ff8c69',
+};
+
+/** Short labels for system rooms. */
+export const SYSTEM_SHORT = {
+  shields: 'SH', engines: 'EN', weapons: 'WP', oxygen: 'O2', pilot: 'PI', medbay: 'MD', sensors: 'SE',
+  doors: 'DR', drones: 'DN', clonebay: 'CL', teleporter: 'TP', cloaking: 'CK', hacking: 'HK', mind: 'MC',
+  battery: 'BT', artillery: 'AR',
+};
+
+/**
+ * Load the images a ship needs. Missing pieces stay null and get drawn
+ * with simple shapes instead.
+ * @param {GameData} data @param {Ship} ship
+ */
+export async function loadShipArt(data, ship) {
+  const art = {
+    hull: await data.image(data.shipImagePath(ship.bp.img, 'base')),
+    /** @type {Map<number, Img>} */ interiors: new Map(),
+    /** @type {any[]} */ weapons: [],
+    /** @type {Map<string, Img | null>} */ crew: new Map(),
+  };
+  for (const s of ship.systems.values()) {
+    if (!s.img || s.room < 0) continue;
+    const im = await data.image(data.findPath([`img/ship/interior/${s.img}.png`]));
+    if (im) art.interiors.set(s.room, im);
+  }
+  for (const w of ship.weapons) {
+    const wa = data.weaponAnims.get(w.bp.weaponArt);
+    const sheet = wa ? data.sheets.get(wa.sheet) : undefined;
+    const img = sheet ? await data.image(sheet.path) : null;
+    const pa = data.anims.get(w.bp.image);
+    const psheet = pa ? data.sheets.get(pa.sheet) : undefined;
+    const pimg = psheet ? await data.image(psheet.path) : null;
+    art.weapons.push({ anim: wa, sheet, img, proj: pa && psheet && pimg ? { anim: pa, sheet: psheet, img: pimg } : null });
+  }
+  for (const c of ship.crew) {
+    if (!art.crew.has(c.cls)) art.crew.set(c.cls, await data.image(data.findPath([`img/people/${c.cls}_base.png`])));
+  }
+  ship.art = art;
+}
+
+/** Ship bounds in its own pixel space. @param {Ship} ship */
+function localBounds(ship) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const r of ship.layout.rooms) {
+    x0 = Math.min(x0, r.x * TILE); y0 = Math.min(y0, r.y * TILE);
+    x1 = Math.max(x1, (r.x + r.w) * TILE); y1 = Math.max(y1, (r.y + r.h) * TILE);
+  }
+  const h = hullRect(ship);
+  if (h) {
+    x0 = Math.min(x0, h.x); y0 = Math.min(y0, h.y);
+    x1 = Math.max(x1, h.x + h.w); y1 = Math.max(y1, h.y + h.h);
+  }
+  if (!Number.isFinite(x0)) return { x: 0, y: 0, w: 100, h: 100 };
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** @param {Ship} ship @returns {Rect | null} */
+function hullRect(ship) {
+  const im = ship.art?.hull;
+  if (!im) return null;
+  const hl = ship.layout.hull;
+  return { x: hl.x, y: hl.y, w: hl.w || im.width, h: hl.h || im.height };
+}
+
+/** Fit a ship into a screen region. @param {Ship} ship @param {Rect} region */
+export function fitView(ship, region) {
+  const b = localBounds(ship);
+  const s = Math.min(region.w / b.w, region.h / b.h, 1.4) * 0.94;
+  ship.view = {
+    s,
+    ox: region.x + (region.w - b.w * s) / 2 - b.x * s,
+    oy: region.y + (region.h - b.h * s) / 2 - b.y * s,
+    region,
+  };
+}
+
+/** Screen position of a local point. @param {Ship} ship @param {number} x @param {number} y */
+export function toScreen(ship, x, y) {
+  const v = ship.view;
+  return { x: v.ox + x * v.s, y: v.oy + y * v.s };
+}
+
+/** Room under a screen point. @param {Ship} ship @param {number} sx @param {number} sy */
+export function roomAt(ship, sx, sy) {
+  const v = ship.view;
+  if (!v) return null;
+  const lx = (sx - v.ox) / v.s, ly = (sy - v.oy) / v.s;
+  // Generous hit area: nearest room within half a tile.
+  let best = null, bestD = TILE * 0.6;
+  for (const r of ship.layout.rooms) {
+    const cx = Math.max(r.x * TILE, Math.min(lx, (r.x + r.w) * TILE));
+    const cy = Math.max(r.y * TILE, Math.min(ly, (r.y + r.h) * TILE));
+    const d = Math.hypot(lx - cx, ly - cy);
+    if (d < bestD) { bestD = d; best = r; }
+  }
+  return best;
+}
+
+/** Point inside a room on screen. @param {Ship} ship @param {number} roomId @param {{x: number, y: number}} [aim] */
+export function roomPoint(ship, roomId, aim = { x: 0.5, y: 0.5 }) {
+  const r = ship.layout.rooms.find((rm) => rm.id === roomId);
+  if (!r) return toScreen(ship, 0, 0);
+  return toScreen(ship, (r.x + r.w * aim.x) * TILE, (r.y + r.h * aim.y) * TILE);
+}
+
+/** Center of a ship on screen. @param {Ship} ship */
+function center(ship) {
+  const b = localBounds(ship);
+  return toScreen(ship, b.x + b.w / 2, b.y + b.h / 2);
+}
+
+/** Weapon frame and transform helpers. @param {Ship} ship @param {number} i */
+function mountTransform(ship, i) {
+  const m = ship.layout.mounts[i];
+  const h = hullRect(ship) ?? { x: 0, y: 0, w: 0, h: 0 };
+  if (!m) return null;
+  return { x: h.x + m.x, y: h.y + m.y, rotate: m.rotate, mirror: m.mirror };
+}
+
+/** Screen muzzle point of weapon i. @param {Ship} ship @param {number} i */
+export function muzzle(ship, i) {
+  const t = mountTransform(ship, i);
+  const wa = ship.art?.weapons[i]?.anim;
+  if (!t) return center(ship);
+  let dx = wa ? wa.firePoint.x - wa.mountPoint.x : 0;
+  let dy = wa ? wa.firePoint.y - wa.mountPoint.y : 0;
+  if (t.mirror) dx = -dx;
+  if (t.rotate) [dx, dy] = [-dy, dx];
+  return toScreen(ship, t.x + dx, t.y + dy);
+}
+
+/** Pick a frame of a sheet. @param {any} anim @param {any} sheet @param {number} frame */
+function frameRect(anim, sheet, frame) {
+  const fw = sheet.fw || sheet.w, fh = sheet.fh || sheet.h;
+  const perRow = Math.max(1, Math.floor((sheet.w || fw) / fw));
+  const idx = (anim.x || 0) + Math.max(0, Math.min(frame, (anim.length || 1) - 1));
+  return { sx: (idx % perRow) * fw, sy: ((anim.y || 0) + Math.floor(idx / perRow)) * fh, fw, fh };
+}
+
+// ---------------------------------------------------------------- backdrop
+
+/** @type {{x: number, y: number, z: number}[]} */
+const stars = [];
+for (let k = 0; k < 220; k++) {
+  const a = Math.sin(k * 12.9898) * 43758.5453, b = Math.sin(k * 78.233) * 12345.678;
+  stars.push({ x: a - Math.floor(a), y: b - Math.floor(b), z: 0.2 + ((k * 37) % 100) / 125 });
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {number} w @param {number} h @param {number} t */
+function drawBackdrop(ctx, w, h, t) {
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, '#05070f');
+  g.addColorStop(1, '#0c0a1c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  for (const s of stars) {
+    const x = ((s.x * w - t * 6 * s.z) % w + w) % w;
+    ctx.globalAlpha = 0.35 + s.z * 0.6;
+    ctx.fillStyle = '#cfd8ff';
+    ctx.fillRect(x, s.y * h, s.z * 1.6, s.z * 1.6);
+  }
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- ships
+
+/**
+ * @param {CanvasRenderingContext2D} ctx @param {Ship} ship @param {number} t
+ * @param {{targeting: boolean, targets: Map<number, number[]>}} ui
+ */
+function drawShip(ctx, ship, t, ui) {
+  const v = ship.view;
+  ctx.save();
+  if (ship.dead) {
+    ctx.globalAlpha = Math.max(0, 1 - ship.deadT / 1.5);
+    const jitter = Math.max(0, 1.5 - ship.deadT) * 4;
+    ctx.translate((Math.random() - 0.5) * jitter, (Math.random() - 0.5) * jitter);
+  }
+  ctx.translate(v.ox, v.oy);
+  ctx.scale(v.s, v.s);
+  const art = ship.art;
+
+  // Hull
+  const hr = hullRect(ship);
+  if (art?.hull && hr) {
+    ctx.drawImage(art.hull, hr.x, hr.y, hr.w, hr.h);
+  } else {
+    const b = localBounds(ship);
+    ctx.fillStyle = '#2a3140';
+    ctx.strokeStyle = '#6b7a99';
+    ctx.lineWidth = 3;
+    roundRect(ctx, b.x - 18, b.y - 18, b.w + 36, b.h + 36, 22);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Rooms
+  for (const r of ship.layout.rooms) {
+    const x = r.x * TILE, y = r.y * TILE, w = r.w * TILE, h = r.h * TILE;
+    const sys = systemInRoom(ship, r.id);
+    ctx.fillStyle = '#c9ccd3';
+    ctx.fillRect(x, y, w, h);
+    const interior = art?.interiors.get(r.id);
+    if (interior) ctx.drawImage(interior, x, y, w, h);
+    ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+    ctx.lineWidth = 1;
+    for (let gx = 1; gx < r.w; gx++) line(ctx, x + gx * TILE, y, x + gx * TILE, y + h);
+    for (let gy = 1; gy < r.h; gy++) line(ctx, x, y + gy * TILE, x + w, y + gy * TILE);
+    if (sys) {
+      const col = SYSTEM_COLORS[/** @type {keyof typeof SYSTEM_COLORS} */ (sys.name)] ?? '#fff';
+      if (!interior) {
+        ctx.fillStyle = col + '33';
+        ctx.fillRect(x, y, w, h);
+      }
+      if (sys.damage > 0) {
+        ctx.fillStyle = `rgba(255,40,40,${0.25 + 0.2 * Math.sin(t * 6)})`;
+        ctx.fillRect(x, y, w, h);
+      }
+      if (sys.ion > 0) {
+        ctx.fillStyle = `rgba(80,160,255,${0.25 + 0.15 * Math.sin(t * 9)})`;
+        ctx.fillRect(x, y, w, h);
+      }
+      ctx.fillStyle = sys.damage >= sys.level ? '#ff4040' : '#1b2233';
+      ctx.font = 'bold 13px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(SYSTEM_SHORT[/** @type {keyof typeof SYSTEM_SHORT} */ (sys.name)] ?? sys.name.slice(0, 2).toUpperCase(), x + w / 2, y + h / 2);
+    }
+    ctx.strokeStyle = '#1a1d24';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, w, h);
+  }
+
+  // Doors
+  ctx.fillStyle = '#e8a33d';
+  for (const d of ship.layout.doors) {
+    if (d.vertical) ctx.fillRect(d.x * TILE - 2.5, d.y * TILE + 9, 5, TILE - 18);
+    else ctx.fillRect(d.x * TILE + 9, d.y * TILE - 2.5, TILE - 18, 5);
+  }
+
+  // Crew (first frame of each sprite sheet, or a marker)
+  const perRoom = new Map();
+  for (const c of ship.crew) {
+    const r = ship.layout.rooms.find((rm) => rm.id === c.room);
+    if (!r) continue;
+    const k = perRoom.get(r.id) ?? 0;
+    perRoom.set(r.id, k + 1);
+    const tx = (r.x + (k % r.w)) * TILE, ty = (r.y + (Math.floor(k / r.w) % r.h)) * TILE;
+    const im = art?.crew.get(c.cls);
+    if (im) ctx.drawImage(im, 0, 0, TILE, TILE, tx, ty, TILE, TILE);
+    else {
+      ctx.fillStyle = ship.side === 'player' ? '#3cff8f' : '#ff7a3c';
+      ctx.beginPath();
+      ctx.arc(tx + TILE / 2, ty + TILE / 2, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Weapons on their mounts
+  ship.weapons.forEach((w, i) => {
+    const mt = mountTransform(ship, i);
+    const wa = art?.weapons[i];
+    if (!mt || !wa?.img || !wa.anim || !wa.sheet) return;
+    let frame = 0;
+    if (w.fireT > 0) frame = wa.anim.fireFrame + Math.floor((1 - w.fireT / 0.35) * Math.max(1, wa.anim.length - wa.anim.fireFrame));
+    else if (w.powered) frame = Math.floor((w.charge / w.bp.cooldown) * wa.anim.chargedFrame);
+    const f = frameRect(wa.anim, wa.sheet, frame);
+    ctx.save();
+    ctx.translate(mt.x, mt.y);
+    if (mt.rotate) ctx.rotate(Math.PI / 2);
+    if (mt.mirror) ctx.scale(-1, 1);
+    ctx.drawImage(wa.img, f.sx, f.sy, f.fw, f.fh, -wa.anim.mountPoint.x, -wa.anim.mountPoint.y, f.fw, f.fh);
+    ctx.restore();
+  });
+
+  // Shields
+  const layers = ship.shieldLayers;
+  if (layers > 0 && !ship.dead) {
+    const e = ship.layout.ellipse;
+    const b = hr ?? localBounds(ship);
+    const rx = e.w || b.w / 2 + 20, ry = e.h || b.h / 2 + 20;
+    const cx = b.x + b.w / 2 + e.x, cy = b.y + b.h / 2 + e.y;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(90,170,255,${0.05 + 0.04 * layers})`;
+    ctx.fill();
+    ctx.strokeStyle = `rgba(120,200,255,${0.35 + 0.12 * layers})`;
+    ctx.lineWidth = 2 + layers;
+    ctx.stroke();
+  }
+
+  // Target markers and targeting highlight
+  if (ship.side === 'enemy' && !ship.dead) {
+    for (const r of ship.layout.rooms) {
+      const x = r.x * TILE, y = r.y * TILE, w = r.w * TILE, h = r.h * TILE;
+      if (ui.targeting) {
+        ctx.strokeStyle = `rgba(255,220,80,${0.5 + 0.3 * Math.sin(t * 5)})`;
+        ctx.lineWidth = 3;
+        ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+      }
+      const ids = ui.targets.get(r.id);
+      if (ids?.length) {
+        ctx.strokeStyle = '#ffd040';
+        ctx.lineWidth = 3;
+        const cx = x + w / 2, cy = y + h / 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+        ctx.stroke();
+        line(ctx, cx - 18, cy, cx - 8, cy); line(ctx, cx + 8, cy, cx + 18, cy);
+        line(ctx, cx, cy - 18, cx, cy - 8); line(ctx, cx, cy + 8, cx, cy + 18);
+        ctx.fillStyle = '#ffd040';
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.fillText(ids.map((n) => n + 1).join(''), cx + 16, cy - 14);
+      }
+    }
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- effects
+
+/** @param {CanvasRenderingContext2D} ctx @param {World} world */
+function drawProjectiles(ctx, world) {
+  for (const p of world.projectiles) {
+    if (p.delay > 0 || p.weapon.type === 'BEAM') continue;
+    const k = p.t / RULES.flightSec;
+    const start = muzzle(p.from, p.weaponIndex);
+    const end = roomPoint(p.to, p.room, p.aim);
+    const c0 = center(p.from), c1 = center(p.to);
+    let dx = c1.x - c0.x, dy = c1.y - c0.y;
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len; dy /= len;
+    const far = 2200;
+    let pos, from, to, kk;
+    if (k < 0.45) {
+      from = start; to = { x: start.x + dx * far, y: start.y + dy * far }; kk = k / 0.45;
+    } else {
+      to = end; from = { x: end.x - dx * far * 0.5, y: end.y - dy * far * 0.5 }; kk = (k - 0.45) / 0.55;
+    }
+    pos = { x: from.x + (to.x - from.x) * kk, y: from.y + (to.y - from.y) * kk };
+    const ang = Math.atan2(to.y - from.y, to.x - from.x);
+    const proj = p.from.art?.weapons[p.weaponIndex]?.proj;
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+    if (proj) {
+      const frame = Math.floor((world.time / Math.max(0.05, proj.anim.time)) * proj.anim.length) % Math.max(1, proj.anim.length);
+      const f = frameRect(proj.anim, proj.sheet, frame);
+      const sc = (p.to.view?.s ?? 1);
+      ctx.rotate(ang + (f.fh > f.fw ? Math.PI / 2 : 0));
+      ctx.scale(sc, sc);
+      ctx.drawImage(proj.img, f.sx, f.sy, f.fw, f.fh, -f.fw / 2, -f.fh / 2, f.fw, f.fh);
+    } else {
+      ctx.rotate(ang);
+      ctx.fillStyle = p.weapon.type === 'MISSILES' ? '#ffcf6b' : p.weapon.ion > 0 ? '#6bc8ff' : '#ff5a5a';
+      ctx.shadowColor = ctx.fillStyle;
+      ctx.shadowBlur = 10;
+      ctx.fillRect(-12, -2.5, 24, 5);
+    }
+    ctx.restore();
+  }
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {World} world */
+function drawEvents(ctx, world) {
+  for (const e of world.events) {
+    const age = world.time - e.t;
+    if (!e.ship.view) continue;
+    if (e.type === 'hit' || e.type === 'destroyed') {
+      const big = e.type === 'destroyed';
+      const dur = big ? 1.6 : 0.6;
+      if (age > dur) continue;
+      const p = big ? center(e.ship) : roomPoint(e.ship, e.room ?? 0, e.aim);
+      const r = (big ? 160 : 30) * (0.3 + age / dur) * e.ship.view.s * 1.5;
+      ctx.fillStyle = `rgba(255,${160 - age * 120},60,${1 - age / dur})`;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fill();
+      if (e.weapon?.type === 'BEAM' && age < 0.8) beam(ctx, e.ship, e.room ?? 0, 1 - age / 0.8);
+    } else if (e.type === 'shield' && age < 0.5) {
+      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
+      ctx.strokeStyle = `rgba(140,210,255,${1 - age / 0.5})`;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 20 + age * 120, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (e.type === 'miss' && age < 1) {
+      const p = roomPoint(e.ship, e.room ?? 0, e.aim);
+      ctx.fillStyle = `rgba(255,255,255,${1 - age})`;
+      ctx.font = 'bold 16px system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('MISS', p.x, p.y - 20 - age * 30);
+    }
+  }
+}
+
+/** @param {CanvasRenderingContext2D} ctx @param {Ship} ship @param {number} room @param {number} a */
+function beam(ctx, ship, room, a) {
+  const r = ship.layout.rooms.find((rm) => rm.id === room);
+  if (!r) return;
+  const p0 = toScreen(ship, r.x * TILE - 20, r.y * TILE + r.h * TILE * 0.3);
+  const p1 = toScreen(ship, (r.x + r.w) * TILE + 20, r.y * TILE + r.h * TILE * 0.7);
+  ctx.strokeStyle = `rgba(255,90,90,${a})`;
+  ctx.lineWidth = 6;
+  ctx.shadowColor = '#ff4040';
+  ctx.shadowBlur = 14;
+  line(ctx, p0.x, p0.y, p1.x, p1.y);
+  ctx.shadowBlur = 0;
+}
+
+// ---------------------------------------------------------------- entry
+
+/**
+ * @param {CanvasRenderingContext2D} ctx @param {World} world
+ * @param {{w: number, h: number, player: Rect, enemy: Rect}} layout
+ * @param {{targeting: boolean, targets: Map<number, number[]>}} ui
+ */
+export function render(ctx, world, layout, ui) {
+  const [player, enemy] = world.ships;
+  fitView(player, layout.player);
+  fitView(enemy, layout.enemy);
+  drawBackdrop(ctx, layout.w, layout.h, world.time);
+  // Enemy panel frame
+  ctx.strokeStyle = 'rgba(255,120,90,0.25)';
+  ctx.lineWidth = 1;
+  roundRect(ctx, layout.enemy.x, layout.enemy.y, layout.enemy.w, layout.enemy.h, 12);
+  ctx.stroke();
+  drawShip(ctx, player, world.time, { targeting: false, targets: new Map() });
+  drawShip(ctx, enemy, world.time, ui);
+  drawProjectiles(ctx, world);
+  drawEvents(ctx, world);
+}
+
+/** @param {CanvasRenderingContext2D} ctx */
+function line(ctx, x0, y0, x1, y1) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.stroke();
+}
+
+/** @param {CanvasRenderingContext2D} ctx */
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+export { maxShieldLayers, capacity };

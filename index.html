@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#05070f">
+<title>OpenFTL</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Ccircle cx=%228%22 cy=%228%22 r=%226%22 fill=%22%235ee0c0%22/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="setup" class="screen">
+  <div class="card">
+    <h1>OpenFTL</h1>
+    <p class="sub">An unofficial, open source engine for FTL: Faster Than Light. It contains no game content: it plays using the data file from your own copy of the game.</p>
+    <div id="saved" hidden>
+      <button id="use-saved" class="primary"></button>
+      <button id="forget-saved" class="link">Use a different file</button>
+    </div>
+    <label class="file">
+      <input id="file" type="file" multiple>
+      <span id="file-label">Choose your data file</span>
+    </label>
+    <p class="hint">Pick <b>ftl.dat</b> (game version 1.6 or later), or both <b>data.dat</b> and <b>resource.dat</b> (older versions), from your FTL install. On iPhone, copy the file into iCloud Drive or the Files app first.</p>
+    <p id="status" class="status"></p>
+    <div id="pick" hidden>
+      <label>Your ship <select id="player-ship"></select></label>
+      <label>Opponent <select id="enemy-ship"></select></label>
+      <button id="start" class="primary">Launch</button>
+    </div>
+    <pre id="error" hidden></pre>
+  </div>
+</div>
+
+<div id="game" hidden>
+  <canvas id="view"></canvas>
+  <div id="hud">
+    <div id="hud-player" class="hudbox"></div>
+    <button id="pause" class="pause">Pause</button>
+    <div id="hud-enemy" class="hudbox right"></div>
+  </div>
+  <div id="panel">
+    <div class="row">
+      <div id="reactor"></div>
+      <div id="systems"></div>
+    </div>
+    <div class="row">
+      <div id="weapons"></div>
+      <label class="toggle"><input id="autofire" type="checkbox"> Autofire</label>
+    </div>
+  </div>
+  <div id="banner" hidden></div>
+  <div id="overlay" hidden>
+    <div class="card">
+      <h2 id="overlay-title"></h2>
+      <p id="overlay-text"></p>
+      <div id="overlay-buttons"></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

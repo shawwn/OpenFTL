@@ -1,0 +1,52 @@
+"""Headless smoke test: load the placeholder pack, fight, take screenshots.
+Usage: python3 tools/e2e.py  (expects `npm run fixtures` to have run)"""
+import os, subprocess, sys, time
+from playwright.sync_api import sync_playwright
+
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+srv = subprocess.Popen([sys.executable, "-m", "http.server", "8765"], cwd=root,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+os.makedirs(os.path.join(root, "shots"), exist_ok=True)
+errors = []
+try:
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
+        for name, vp, files in [
+            ("portrait", {"width": 390, "height": 844}, ["test/fixtures/ftl.dat"]),
+            ("landscape", {"width": 844, "height": 390}, ["test/fixtures/legacy/data.dat", "test/fixtures/legacy/resource.dat"]),
+        ]:
+            ctx = b.new_context(viewport=vp, device_scale_factor=2, has_touch=True)
+            page = ctx.new_page()
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.on("console", lambda m: m.type == "error" and errors.append(m.text))
+            page.goto("http://localhost:8765/index.html")
+            page.set_input_files("#file", [os.path.join(root, f) for f in files])
+            page.wait_for_selector("#pick:not([hidden])", timeout=10000)
+            page.screenshot(path=f"{root}/shots/{name}-setup.png")
+            page.click("#start")
+            page.wait_for_selector("#game:not([hidden])", timeout=10000)
+            page.wait_for_timeout(1500)
+            # Select weapon 1 and tap the enemy shields room.
+            page.click("#weapons .wpn >> nth=0")
+            pt = page.evaluate("""() => {
+              const w = window.openftl.world, e = w.ships[1], v = e.view;
+              const room = e.systems.get('shields').room;
+              const r = e.layout.rooms.find(r => r.id === room);
+              return {x: v.ox + (r.x + r.w/2)*35*v.s, y: v.oy + (r.y + r.h/2)*35*v.s};
+            }""")
+            page.mouse.click(pt["x"], pt["y"])
+            aimed = page.evaluate("() => window.openftl.world.ships[0].weapons[0].target")
+            print(name, "aimed at room", aimed)
+            page.wait_for_timeout(6500)
+            page.screenshot(path=f"{root}/shots/{name}-fight.png")
+            st = page.evaluate("""() => { const [p,e] = window.openftl.world.ships;
+              return {p: p.hull, e: e.hull, eShields: e.shieldLayers, proj: window.openftl.world.projectiles.length,
+                      art: {hull: !!p.art.hull, gun: !!p.art.weapons[0].img, proj: !!p.art.weapons[0].proj}}; }""")
+            print(name, st)
+            ctx.close()
+        b.close()
+finally:
+    srv.terminate()
+print("errors:", errors)
+sys.exit(1 if errors else 0)

@@ -1,0 +1,435 @@
+// @ts-check
+import { openArchives } from './archive.js';
+import { GameData } from './data.js';
+import {
+  makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
+  evasion, maxShieldLayers, weaponReady, SUBSYSTEMS,
+} from './combat.js';
+import { enemyAI } from './ai.js';
+import { render, loadShipArt, roomAt, SYSTEM_SHORT } from './render.js';
+import { saveFiles, loadFiles, clearFiles } from './store.js';
+
+/** @typedef {import('./combat.js').World} World */
+/** @typedef {import('./combat.js').Ship} Ship */
+
+const $ = (/** @type {string} */ id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/** @type {GameData | null} */
+let data = null;
+/** @type {World | null} */
+let world = null;
+let paused = false;
+/** @type {number | null} */
+let selected = null;
+
+// ------------------------------------------------------------ errors
+
+/** @param {unknown} e */
+function showError(e) {
+  const el = $('error');
+  const msg = e instanceof Error ? `${e.message}\n${(e.stack ?? '').split('\n').slice(0, 4).join('\n')}` : String(e);
+  el.textContent = msg;
+  el.hidden = false;
+  $('status').textContent = '';
+  console.error(e);
+}
+window.addEventListener('error', (ev) => showError(ev.error ?? ev.message));
+window.addEventListener('unhandledrejection', (ev) => showError(ev.reason));
+
+// ------------------------------------------------------------ setup
+
+const fileInput = /** @type {HTMLInputElement} */ ($('file'));
+fileInput.addEventListener('change', async () => {
+  const files = [...(fileInput.files ?? [])];
+  if (!files.length) return;
+  await loadData(files.map((f) => ({ name: f.name, blob: f })), true);
+});
+
+/** @param {{name: string, blob: Blob}[]} files @param {boolean} remember */
+async function loadData(files, remember) {
+  $('error').hidden = true;
+  $('pick').hidden = true;
+  const status = $('status');
+  try {
+    status.textContent = 'Opening ' + files.map((f) => f.name).join(' and ') + '...';
+    const archive = await openArchives(files.map((f) => f.blob));
+    data = await GameData.load(archive, (m) => (status.textContent = m + '...'));
+    const n = data.playerShips().length;
+    status.textContent = `Loaded ${data.ships.size} ships and ${data.weapons.size} weapons.`;
+    if (!n) throw new Error('No player ships found in this data.');
+    fillPickers();
+    $('pick').hidden = false;
+    if (remember) {
+      const ok = await saveFiles(files);
+      if (ok) status.textContent += ' Saved for next time.';
+    }
+  } catch (e) {
+    showError(e);
+  }
+}
+
+function fillPickers() {
+  if (!data) return;
+  const ps = /** @type {HTMLSelectElement} */ ($('player-ship'));
+  const es = /** @type {HTMLSelectElement} */ ($('enemy-ship'));
+  ps.innerHTML = '';
+  es.innerHTML = '<option value="">Random</option>';
+  for (const s of data.playerShips()) ps.add(new Option(data.shipLabel(s), s.name));
+  const enemies = data.enemyShips().sort((a, b) => a.name.localeCompare(b.name));
+  for (const s of enemies) es.add(new Option(data.shipLabel(s) === s.name ? s.name : `${data.shipLabel(s)} (${s.name})`, s.name));
+}
+
+(async () => {
+  const saved = await loadFiles();
+  if (!saved) return;
+  const size = saved.reduce((a, f) => a + f.blob.size, 0);
+  const btn = $('use-saved');
+  btn.textContent = `Continue with ${saved.map((f) => f.name).join(' + ')} (${Math.round(size / 1e6)} MB)`;
+  $('saved').hidden = false;
+  btn.onclick = () => loadData(saved, false);
+  $('forget-saved').onclick = async () => {
+    await clearFiles();
+    $('saved').hidden = true;
+  };
+})();
+
+$('start').addEventListener('click', () => startBattle().catch(showError));
+
+/** Seeded generator so a fight can be replayed while debugging. @param {number} seed */
+function mulberry32(seed) {
+  return () => {
+    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** @param {Ship | null} keep */
+async function startBattle(keep = null) {
+  if (!data) return;
+  const rng = mulberry32((Date.now() ^ 0x5eed) >>> 0);
+  const status = $('status');
+  status.textContent = 'Preparing ships...';
+  let player = keep;
+  if (!player) {
+    const pbp = data.ships.get(/** @type {HTMLSelectElement} */ ($('player-ship')).value);
+    if (!pbp) throw new Error('Pick a ship first.');
+    const play = await data.layout(pbp.layout);
+    if (!play) throw new Error(`Could not read the layout for ${pbp.name}.`);
+    player = makeShip(data, pbp, play, 'player', rng);
+    await loadShipArt(data, player);
+  }
+  const wanted = /** @type {HTMLSelectElement} */ ($('enemy-ship')).value;
+  const pool = wanted ? [data.ships.get(wanted)] : shuffle(data.enemyShips(), rng);
+  let enemy = null;
+  for (const ebp of pool.slice(0, 20)) {
+    if (!ebp) continue;
+    const lay = await data.layout(ebp.layout);
+    if (!lay || !lay.rooms.length) continue;
+    enemy = makeShip(data, ebp, lay, 'enemy', rng);
+    if (!enemy.weapons.length) { enemy = null; continue; }
+    break;
+  }
+  if (!enemy) throw new Error('Could not find an opponent ship with a readable layout and weapons.');
+  await loadShipArt(data, enemy);
+  world = makeWorld(player, enemy, rng);
+  selected = null;
+  paused = false;
+  buildPanel();
+  $('setup').hidden = true;
+  $('game').hidden = false;
+  $('overlay').hidden = true;
+  status.textContent = '';
+  resize();
+}
+
+/** @template T @param {T[]} a @param {() => number} rng */
+function shuffle(a, rng) {
+  const b = [...a];
+  for (let i = b.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [b[i], b[j]] = [b[j], b[i]];
+  }
+  return b;
+}
+
+// ------------------------------------------------------------ panel
+
+function buildPanel() {
+  if (!world) return;
+  const player = world.ships[0];
+  const sysEl = $('systems');
+  sysEl.innerHTML = '';
+  for (const s of player.systems.values()) {
+    const div = document.createElement('div');
+    div.className = 'sys' + (SUBSYSTEMS.has(s.name) ? ' sub' : '');
+    div.dataset.sys = s.name;
+    const label = SYSTEM_SHORT[/** @type {keyof typeof SYSTEM_SHORT} */ (s.name)] ?? s.name.slice(0, 3);
+    div.innerHTML = `<div class="lbl">${label}</div><div class="bars"></div>`;
+    if (!SUBSYSTEMS.has(s.name) && s.name !== 'weapons') {
+      const btns = document.createElement('div');
+      btns.className = 'btns';
+      const minus = document.createElement('button');
+      minus.textContent = '−';
+      minus.onclick = () => setSystemPower(player, s.name, s.power - (s.name === 'shields' ? 2 : 1));
+      const plus = document.createElement('button');
+      plus.textContent = '+';
+      plus.onclick = () => setSystemPower(player, s.name, s.power + (s.name === 'shields' && s.power % 2 === 0 ? 2 : 1));
+      btns.append(minus, plus);
+      div.append(btns);
+    }
+    sysEl.append(div);
+  }
+  const wEl = $('weapons');
+  wEl.innerHTML = '';
+  player.weapons.forEach((w, i) => {
+    const div = document.createElement('div');
+    div.className = 'wpn';
+    div.innerHTML = `<div class="t">${i + 1}. ${escapeHtml(w.bp.short)}</div><div class="m"></div><div class="chg"><i></i></div>`;
+    const pw = document.createElement('button');
+    pw.className = 'pw';
+    pw.textContent = '⏻';
+    pw.onclick = (ev) => {
+      ev.stopPropagation();
+      if (w.powered) {
+        setWeaponPower(player, i, false);
+        w.target = null;
+        if (selected === i) selected = null;
+      } else if (!setWeaponPower(player, i, true)) flash('Not enough power');
+    };
+    div.append(pw);
+    div.onclick = () => selectWeapon(i);
+    wEl.append(div);
+  });
+  const af = /** @type {HTMLInputElement} */ ($('autofire'));
+  af.checked = player.autofire;
+  af.onchange = () => { player.autofire = af.checked; };
+}
+
+/** @param {number} i */
+function selectWeapon(i) {
+  if (!world) return;
+  const player = world.ships[0];
+  const w = player.weapons[i];
+  if (!w) return;
+  if (selected === i) {
+    selected = null;
+    return;
+  }
+  if (!w.powered && !setWeaponPower(player, i, true)) {
+    flash('Not enough power');
+    return;
+  }
+  if (player.missiles < w.bp.missiles) {
+    flash('Out of missiles');
+    return;
+  }
+  selected = i;
+}
+
+/** @param {string} s */
+function escapeHtml(s) {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
+}
+
+let flashT = 0;
+/** @param {string} msg */
+function flash(msg) {
+  const b = $('banner');
+  b.textContent = msg;
+  b.hidden = false;
+  flashT = 1.6;
+}
+
+/** @param {Ship} ship */
+function hudHtml(ship) {
+  const pct = Math.max(0, (ship.hull / ship.maxHull) * 100);
+  const max = maxShieldLayers(ship);
+  let pips = '';
+  for (let k = 0; k < Math.max(max, ship.shieldLayers); k++) pips += `<span class="${k < ship.shieldLayers ? 'on' : ''}"></span>`;
+  const name = data ? data.shipLabel(ship.bp) : ship.bp.name;
+  const extras = [`Hull ${ship.hull}/${ship.maxHull}`, `Evade ${evasion(ship)}%`];
+  if (ship.side === 'player') extras.push(`Missiles ${ship.missiles}`);
+  return `<div class="name">${escapeHtml(name)}</div><div class="hullbar"><i style="width:${pct}%"></i></div>` +
+    `<div class="pips">${pips}</div>${extras.map((x) => `<div>${x}</div>`).join('')}`;
+}
+
+let panelH = 0;
+function updatePanel() {
+  if (!world) return;
+  const h = $('panel').getBoundingClientRect().height;
+  if (h !== panelH) {
+    panelH = h;
+    resize();
+  }
+  const player = world.ships[0];
+  $('hud-player').innerHTML = hudHtml(player);
+  $('hud-enemy').innerHTML = hudHtml(world.ships[1]);
+  $('reactor').innerHTML = `<b>${freePower(player)}</b>free<br>${usedPower(player)}/${player.reactor}`;
+  for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('systems').querySelectorAll('.sys'))) {
+    const s = player.systems.get(div.dataset.sys ?? '');
+    if (!s) continue;
+    const isSub = SUBSYSTEMS.has(s.name);
+    const on = isSub ? capacity(s) : s.name === 'weapons'
+      ? player.weapons.reduce((a, w) => a + (w.powered ? w.bp.power : 0), 0) : s.power;
+    let bars = '';
+    for (let k = 0; k < s.level; k++) {
+      const cls = k >= s.level - s.damage ? 'dmg' : k >= s.level - s.damage - s.ion ? 'ion' : k < on ? 'on' : '';
+      bars += `<i class="${cls}"></i>`;
+    }
+    const b = /** @type {HTMLElement} */ (div.querySelector('.bars'));
+    if (b.innerHTML !== bars) b.innerHTML = bars;
+  }
+  const cards = $('weapons').children;
+  player.weapons.forEach((w, i) => {
+    const c = /** @type {HTMLElement} */ (cards[i]);
+    if (!c) return;
+    c.classList.toggle('on', w.powered);
+    c.classList.toggle('off', !w.powered);
+    c.classList.toggle('sel', selected === i);
+    c.classList.toggle('ready', weaponReady(w, player));
+    const bits = [`${w.bp.power}P`];
+    if (w.bp.missiles) bits.push(`${w.bp.missiles} missile`);
+    if (w.target !== null) bits.push('aimed');
+    /** @type {HTMLElement} */ (c.querySelector('.m')).textContent = bits.join(' · ');
+    /** @type {HTMLElement} */ (c.querySelector('.chg > i')).style.width = `${(w.charge / w.bp.cooldown) * 100}%`;
+  });
+  const pb = $('pause');
+  pb.textContent = paused ? 'Paused' : 'Pause';
+  pb.classList.toggle('on', paused);
+}
+
+$('pause').addEventListener('click', () => { paused = !paused; });
+window.addEventListener('keydown', (ev) => {
+  if (!world || $('game').hidden) return;
+  if (ev.code === 'Space') { paused = !paused; ev.preventDefault(); }
+  else if (ev.key === 'Escape') selected = null;
+  else if (/^[1-9]$/.test(ev.key)) selectWeapon(Number(ev.key) - 1);
+});
+
+// ------------------------------------------------------------ canvas
+
+const canvas = /** @type {HTMLCanvasElement} */ ($('view'));
+const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+let view = { w: 0, h: 0, player: { x: 0, y: 0, w: 1, h: 1 }, enemy: { x: 0, y: 0, w: 1, h: 1 } };
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const w = window.innerWidth, h = window.innerHeight;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const top = $('hud').getBoundingClientRect().height + 8;
+  const bottom = $('panel').getBoundingClientRect().height + 6;
+  const ah = Math.max(80, h - top - bottom);
+  if (w > ah * 1.25) {
+    const pw = Math.round(w * 0.6);
+    view = { w, h, player: { x: 4, y: top, w: pw - 8, h: ah }, enemy: { x: pw, y: top, w: w - pw - 6, h: ah } };
+  } else {
+    const ph = Math.round(ah * 0.5);
+    view = { w, h, player: { x: 6, y: top, w: w - 12, h: ph - 4 }, enemy: { x: 6, y: top + ph, w: w - 12, h: ah - ph } };
+  }
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 200));
+
+canvas.addEventListener('pointerdown', (ev) => {
+  if (!world || selected === null) return;
+  const enemy = world.ships[1];
+  const room = roomAt(enemy, ev.clientX, ev.clientY);
+  if (!room) {
+    selected = null;
+    return;
+  }
+  aim(world.ships[0], selected, room.id);
+  selected = null;
+});
+
+function showOverlay(title, text, buttons) {
+  $('overlay-title').textContent = title;
+  $('overlay-text').textContent = text;
+  const box = $('overlay-buttons');
+  box.innerHTML = '';
+  for (const [label, fn] of buttons) {
+    const b = document.createElement('button');
+    b.className = 'primary';
+    b.textContent = label;
+    b.onclick = () => fn().catch(showError);
+    box.append(b);
+  }
+  $('overlay').hidden = false;
+}
+
+function backToSetup() {
+  world = null;
+  $('game').hidden = true;
+  $('setup').hidden = false;
+  return Promise.resolve();
+}
+
+let last = performance.now();
+let acc = 0;
+let panelT = 0;
+let ended = false;
+const DT = 1 / 60;
+
+function frame(/** @type {number} */ now) {
+  requestAnimationFrame(frame);
+  const elapsed = Math.min(0.25, (now - last) / 1000);
+  last = now;
+  if (!world) return;
+  if (!paused && $('overlay').hidden) {
+    acc += elapsed;
+    while (acc >= DT) {
+      step(world, DT, enemyAI);
+      acc -= DT;
+    }
+  }
+  if (flashT > 0) {
+    flashT -= elapsed;
+    if (flashT <= 0) $('banner').hidden = true;
+  }
+  /** @type {Map<number, number[]>} */
+  const targets = new Map();
+  world.ships[0].weapons.forEach((w, i) => {
+    if (w.target === null) return;
+    targets.set(w.target, [...(targets.get(w.target) ?? []), i]);
+  });
+  render(ctx, world, view, { targeting: selected !== null, targets });
+  panelT -= elapsed;
+  if (panelT <= 0) {
+    panelT = 0.1;
+    updatePanel();
+  }
+  const [player, enemy] = world.ships;
+  if (!ended && (player.deadT > 1.6 || enemy.deadT > 1.6)) {
+    ended = true;
+    const keep = player;
+    if (player.dead) {
+      showOverlay('Ship lost', 'Your ship was destroyed.', [
+        ['Try again', async () => { ended = false; await startBattle(); }],
+        ['Change ships', async () => { ended = false; await backToSetup(); }],
+      ]);
+    } else {
+      showOverlay('Victory', `${data?.shipLabel(enemy.bp) ?? 'The enemy'} was destroyed.`, [
+        ['Next fight', async () => { ended = false; repairBetweenFights(keep); await startBattle(keep); }],
+        ['Change ships', async () => { ended = false; await backToSetup(); }],
+      ]);
+    }
+  }
+}
+requestAnimationFrame(frame);
+
+/** Systems get fixed between fights; hull damage stays. @param {Ship} ship */
+function repairBetweenFights(ship) {
+  for (const s of ship.systems.values()) { s.damage = 0; s.ion = 0; s.ionT = 0; }
+  for (const w of ship.weapons) { w.target = null; w.charge = 0; }
+}
+
+// Expose for automated tests and debugging.
+/** @type {any} */ (window).openftl = {
+  get world() { return world; },
+  get data() { return data; },
+  setPaused(/** @type {boolean} */ p) { paused = p; },
+};
