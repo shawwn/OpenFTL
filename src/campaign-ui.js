@@ -5,7 +5,9 @@ import {
   newRun, canJump, jump, nextSector, applyEffects, meetsReq, upgradeCost, upgradeSystem,
   reactorCost, upgradeReactor, storeStock, buySupply, buyWeapon, sellCargo, unequipWeapon, addWeapon,
   PRICES, SECTORS, FLEET, overtaken, fleetShip, bossPhases, storeExtras, buyDrone, hireCrew, repairAll,
+  buyAug, sellAug,
 } from './campaign.js';
+import { AUGMENTS } from './combat.js';
 import { readEvent, rollReward } from './events.js';
 import { child } from './xml.js';
 import { autoPower } from './combat.js';
@@ -343,6 +345,13 @@ function storeScreen(b) {
         if (d) html += row(`${esc(d.title)} <small>${d.power}P</small>`, `${d.cost}`, `d:${name}`, r.scrap >= d.cost && ship.drones.length < (ship.bp.droneSlots || 2));
       }
     }
+    if (extra.augs.length) {
+      html += '</div><h3>Augments</h3><div class="shop">';
+      for (const name of extra.augs) {
+        const a = r.data.augs.get(name);
+        if (a) html += row(`${esc(a.title)} <small>${esc(a.desc)}</small>`, `${a.cost}`, `a:${name}`, r.scrap >= a.cost && ship.augs.length < 3);
+      }
+    }
     html += '</div><h3>Weapons</h3><div class="shop">';
     for (const name of stock) {
       const w = r.data.weapons.get(name);
@@ -366,6 +375,7 @@ function storeScreen(b) {
         if (a.startsWith('w:')) buyWeapon(r, b, a.slice(2));
         else if (a.startsWith('s:')) sellCargo(r, Number(a.slice(2)));
         else if (a.startsWith('d:')) buyDrone(r, b, a.slice(2));
+        else if (a.startsWith('a:')) buyAug(r, b, a.slice(2));
         else if (a.startsWith('c:')) hireCrew(r, b, a.slice(2));
         else if (a === 'repairall') repairAll(r);
         else buySupply(r, /** @type {any} */ (a));
@@ -406,7 +416,14 @@ function shipScreen() {
       });
       html += '</div>';
     }
-    html += `<h3>Crew</h3><ul class="effects">${ship.interior.crew.map((c) => `<li>${esc(c.name)}: ${Math.round(c.hp)} hp</li>`).join('')}</ul>`;
+    html += `<h3>Augments (${ship.augs.length}/3)</h3><div class="shop">`;
+    ship.augs.forEach((name, i) => {
+      const a = r.data.augs.get(name);
+      const note = name in AUGMENTS ? '' : ' <small>(effect not modeled yet)</small>';
+      html += `<div class="shoprow"><span>${esc(a?.title ?? name)}${note}</span><button data-sellaug="${i}">Sell +${Math.floor((a?.cost ?? 0) * PRICES.sellFraction)}</button></div>`;
+    });
+    if (!ship.augs.length) html += '<p class="dim">None yet.</p>';
+    html += `</div><h3>Crew</h3><ul class="effects">${ship.interior.crew.map((c) => `<li>${esc(c.name)}: ${Math.round(c.hp)} hp</li>`).join('')}</ul>`;
     modal('Ship', html, [['Done', () => { closeModal(); drawMap(); }]]);
     const m = $('modal');
     for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-up]'))) {
@@ -417,6 +434,9 @@ function shipScreen() {
         drawMap();
         render();
       };
+    }
+    for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-sellaug]'))) {
+      b.onclick = () => { sellAug(r, Number(b.dataset.sellaug)); drawMap(); render(); };
     }
     for (const b of /** @type {NodeListOf<HTMLButtonElement>} */ (m.querySelectorAll('[data-un]'))) {
       b.onclick = () => { unequipWeapon(r, Number(b.dataset.un)); render(); };

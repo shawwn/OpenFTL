@@ -83,3 +83,10 @@ Weapon behaviors (all read from the blueprints):
   when full. (Firing a charge weapon before it is full is not supported yet.)
 * game: radius weapons (flak) land anywhere inside a circle around the target room and can miss it entirely.
   The fake flak pieces the game also fires are not modeled.
+
+Augments (names, titles, prices, stacking and slots come from the augment blueprints):
+
+* game: each Automated Re-loader (AUTO_COOLDOWN) divides weapon cooldown by 1.1, stacking additively.
+* game: each Shield Charge Booster (SHIELD_RECHARGE) adds 15% shield recharge rate, stacking additively.
+* game: FTL Recharge Boosters (FTL_BOOSTER) multiply FTL charge time by 0.8, 0.67 and 0.57 for one, two and three.
+* Other augments can be owned and sold but their effects are not modeled yet. A ship holds 3 augments.

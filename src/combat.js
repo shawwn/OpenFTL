@@ -49,6 +49,23 @@ export const RULES = {
   enemyThinkSec: 1,
 };
 
+/**
+ * Augments whose effects are modeled, by their blueprint name. Each copy adds
+ * its rate bonus; the numbers follow the game wiki's augment descriptions.
+ */
+export const AUGMENTS = {
+  AUTO_COOLDOWN: { weaponRate: 0.1 },  // game: weapon cooldown divided by 1.1 per re-loader, stacking additively
+  SHIELD_RECHARGE: { shieldRate: 0.15 }, // game: +15% shield recharge rate each, stacking additively
+  FTL_BOOSTER: { ftlRate: 0.25 },      // game: FTL charge time x0.8 / x0.67 / x0.57 for one / two / three
+};
+
+/** Total bonus of one kind from a ship's augments. @param {Ship} ship @param {'weaponRate' | 'shieldRate' | 'ftlRate'} kind */
+export function augBonus(ship, kind) {
+  let n = 0;
+  for (const a of ship.augs ?? []) n += /** @type {any} */ (AUGMENTS)[a]?.[kind] ?? 0;
+  return n;
+}
+
 /** Systems that run on their own and take no reactor power. */
 export const SUBSYSTEMS = new Set(['pilot', 'sensors', 'doors', 'battery']);
 
@@ -63,7 +80,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
  *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
- *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number,
+ *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number, augs: string[],
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number,
@@ -140,7 +157,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, cloakT: 0, cloakCd: 0, drones, droneParts, augs: bp.augs.filter((a) => data.augs.has(a)).slice(0, 3), aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -652,7 +669,7 @@ export function step(world, dt, ai) {
     const maxL = maxShieldLayers(ship);
     if (ship.shieldLayers < maxL) {
       const ss = mannedSkill(ship, 'shields', 'shields');
-      ship.shieldCharge += dt * (ss >= 0 ? 1 + RULES.mannedShield[ss] : 1);
+      ship.shieldCharge += dt * (ss >= 0 ? 1 + RULES.mannedShield[ss] : 1) * (1 + augBonus(ship, 'shieldRate'));
       const lt = RULES.shieldLayerSec;
       if (ship.shieldCharge >= lt[Math.min(ship.shieldLayers, lt.length - 1)]) {
         ship.shieldCharge = 0;
@@ -665,7 +682,7 @@ export function step(world, dt, ai) {
     if (eng && eng.power > 0 && pilotSys && capacity(pilotSys) > 0 && pilotSys.room >= 0
       && ship.interior.crew.some((c) => ship.interior.tiles[c.tile].room === pilotSys.room)) {
       const es = mannedSkill(ship, 'engines', 'engines');
-      const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (es >= 0 ? 1 + RULES.ftlManned[es] : 1);
+      const rate = (1 + RULES.ftlPerEngineLevel * (eng.power - 1)) * (es >= 0 ? 1 + RULES.ftlManned[es] : 1) * (1 + augBonus(ship, 'ftlRate'));
       ship.ftl = Math.min(1, ship.ftl + (dt * rate) / RULES.ftlBaseSec);
     }
     // Ion wears off
@@ -768,7 +785,7 @@ export function step(world, dt, ai) {
     const foeCloaked = (other(world, ship)?.cloakT ?? 0) > 0;
     ship.weapons.forEach((w, i) => {
       w.fireT = Math.max(0, w.fireT - dt);
-      if (w.powered && foeCloaked) { /* hold charge */ } else if (w.powered) w.charge = Math.min(fullCharge(w), w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
+      if (w.powered && foeCloaked) { /* hold charge */ } else if (w.powered) w.charge = Math.min(fullCharge(w), w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1) * (1 + augBonus(ship, 'weaponRate')));
       else {
         w.charge = Math.max(0, w.charge - dt * RULES.depowerDrain);
         w.boosts = 0; // a chain weapon loses its build-up when unpowered

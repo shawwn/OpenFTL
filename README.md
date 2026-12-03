@@ -56,7 +56,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Weapon sound effects from your data (launch, hit, shield and miss sounds), with a sound on/off button. The sound file mapping is read loosely and has not been checked against real data yet, and formats your browser cannot decode are skipped
 
-Not yet: augments, hacking, mind control and other advanced systems, weapons, repair and combat skills, music.
+* Augments from your blueprints: ships start with theirs, stores sell them, rewards can include them, and the ship screen sells them back. Effects are modeled for the weapon re-loader, shield charge booster and FTL recharge booster; others can be owned but do nothing yet
+
+Not yet: most augment effects, hacking, mind control and other advanced systems, weapons, repair and combat skills, music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

@@ -25,7 +25,7 @@ export function saveRun(run) {
     sig: signature(run.data),
     ship: {
       bp: ship.bp.name, hull: ship.hull, maxHull: ship.maxHull, reactor: ship.reactor, missiles: ship.missiles,
-      droneParts: ship.droneParts,
+      droneParts: ship.droneParts, augs: ship.augs,
       systems: [...ship.systems.values()].map((s) => [s.name, s.level]),
       weapons: ship.weapons.map((w) => w.bp.name),
       crew: it.crew.map((c) => ({ cls: c.cls, name: c.name, hp: c.hp, room: it.tiles[c.tile].room, home: c.home, xp: c.xp })),
@@ -80,6 +80,7 @@ export async function loadRun(data, events, j, rng) {
   ship.reactor = j.ship.reactor;
   ship.missiles = j.ship.missiles;
   ship.droneParts = j.ship.droneParts ?? j.run.drones ?? ship.droneParts;
+  if (Array.isArray(j.ship.augs)) ship.augs = j.ship.augs.filter((a) => data.augs.has(a));
   for (const [name, level] of j.ship.systems) {
     const s = ship.systems.get(name);
     if (s) s.level = level;

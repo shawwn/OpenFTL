@@ -19,6 +19,7 @@ import { parseXml, findAll, child, kids, childText, childNum, num } from './xml.
  * }} WeaponBP
  *
  * @typedef {{name: string, maxPower: number, upgradeCost: number[]}} SystemBP
+ * @typedef {{name: string, title: string, desc: string, cost: number, rarity: number, stackable: boolean, value: number}} AugBP
  *
  * @typedef {{name: string, type: string, title: string, short: string, power: number, cooldown: number,
  *   speed: number, droneImage: string, weapon: string, cost: number, rarity: number}} DroneBP
@@ -30,7 +31,7 @@ import { parseXml, findAll, child, kids, childText, childNum, num } from './xml.
  *   systems: Record<string, SystemBP>, weaponSlots: number,
  *   weapons: string[], weaponLoad: string, missiles: number, weaponCount: number,
  *   health: number, maxPower: number, crew: {cls: string, amount: number}[],
- *   drones: string[], droneLoad: string, droneParts: number, droneSlots: number,
+ *   drones: string[], droneLoad: string, droneParts: number, droneSlots: number, augs: string[],
  * }} ShipBP
  *
  * @typedef {{name: string, w: number, h: number, fw: number, fh: number, path: string}} AnimSheet
@@ -57,6 +58,7 @@ export class GameData {
     /** @type {Map<string, SystemBP>} */ this.systemBPs = new Map();
     /** @type {Map<string, DroneBP>} */ this.dronesBP = new Map();
     /** @type {Set<string>} crew species names from crew blueprints */ this.crewClasses = new Set();
+    /** @type {Map<string, AugBP>} */ this.augs = new Map();
     /** @type {Map<string, ShipBP>} */ this.ships = new Map();
     /** @type {Map<string, string[]>} */ this.lists = new Map();
     /** @type {Map<string, AnimSheet>} */ this.sheets = new Map();
@@ -193,6 +195,14 @@ export class GameData {
       });
     }
     for (const n of findAll(root, 'crewBlueprint')) if (n.attrs.name) this.crewClasses.add(n.attrs.name);
+    for (const n of findAll(root, 'augBlueprint')) {
+      const name = n.attrs.name;
+      this.augs.set(name, {
+        name, title: this.str(child(n, 'title')) || name, desc: this.str(child(n, 'desc')),
+        cost: childNum(n, 'cost', 0), rarity: childNum(n, 'rarity', 0),
+        stackable: childText(n, 'stackable') === 'true', value: childNum(n, 'value', 0),
+      });
+    }
     for (const n of findAll(root, 'droneBlueprint')) {
       const name = n.attrs.name;
       this.dronesBP.set(name, {
@@ -252,6 +262,7 @@ export class GameData {
         droneLoad: dl?.attrs.load ?? '',
         droneParts: num(dl?.attrs.drones, 0),
         droneSlots: childNum(n, 'droneSlots', 2),
+        augs: kids(n, 'aug').map((a) => a.attrs.name).filter(Boolean),
       });
     }
   }

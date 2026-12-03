@@ -4,7 +4,7 @@
 // map shape are this engine's own estimates (see docs/mechanics.md).
 
 import { addCrew } from './interior.js';
-import { clampPower } from './combat.js';
+import { clampPower, AUGMENTS } from './combat.js';
 import { crewName } from './names.js';
 import { makeDrone } from './drones.js';
 
@@ -28,7 +28,7 @@ export const FLEET = { start: -0.3, step: 0.1, fuelReward: 1, sectorBonus: 2 };
 
 /**
  * @typedef {{id: number, x: number, y: number, event: string, visited: boolean, start: boolean, exit: boolean,
- *   store: boolean, stock: string[] | null, droneStock?: string[], crewStock?: string[]}} Beacon
+ *   store: boolean, stock: string[] | null, droneStock?: string[], crewStock?: string[], augStock?: string[]}} Beacon
  * @typedef {{
  *   data: GameData, events: EventDB, ship: Ship, rng: () => number,
  *   sectorIndex: number, sectorTitle: string, usedSectors: Set<string>,
@@ -238,6 +238,14 @@ export function applyEffects(run, effects) {
         if (c) lines.push(`New crew member: ${c.name}`);
         else lines.push('No room aboard for more crew');
       }
+    } else if (e.kind === 'augment' && e.name) {
+      const a = run.data.augs.get(e.name);
+      if (!a) continue;
+      if (addAug(run, e.name)) lines.push(`New augment: ${a.title}`);
+      else {
+        run.scrap += Math.floor(a.cost * PRICES.sellFraction);
+        lines.push(`${a.title} sold for scrap (no augment slot free)`);
+      }
     } else if (e.kind === 'weapon' && e.name) {
       const w = run.data.weapons.get(e.name);
       if (!w) continue;
@@ -365,7 +373,46 @@ export function storeExtras(run, b) {
     const pick = classes.length ? classes : ['human'];
     b.crewStock = [pick[Math.floor(run.rng() * pick.length)]];
   }
-  return { drones: b.droneStock, crew: b.crewStock };
+  if (!b.augStock) {
+    const pool = modeledAugs(run);
+    b.augStock = pool.length ? [pool[Math.floor(run.rng() * pool.length)].name] : [];
+  }
+  return { drones: b.droneStock, crew: b.crewStock, augs: b.augStock };
+}
+
+/** Augments this engine models, present in the data and for sale. @param {Run} run */
+export function modeledAugs(run) {
+  return [...run.data.augs.values()].filter((a) => a.name in AUGMENTS && a.cost > 0);
+}
+
+/** @param {Run} run @param {string} name */
+export function addAug(run, name) {
+  const a = run.data.augs.get(name);
+  const ship = run.ship;
+  if (!a || ship.augs.length >= 3) return false;
+  if (!a.stackable && ship.augs.includes(name)) return false;
+  ship.augs.push(name);
+  return true;
+}
+
+/** @param {Run} run @param {Beacon} b @param {string} name */
+export function buyAug(run, b, name) {
+  const a = run.data.augs.get(name);
+  if (!a || run.scrap < a.cost || !b.augStock?.includes(name)) return false;
+  if (!addAug(run, name)) return false;
+  run.scrap -= a.cost;
+  b.augStock = b.augStock.filter((n) => n !== name);
+  return true;
+}
+
+/** @param {Run} run @param {number} i */
+export function sellAug(run, i) {
+  const name = run.ship.augs[i];
+  const a = name ? run.data.augs.get(name) : undefined;
+  if (!a) return false;
+  run.ship.augs.splice(i, 1);
+  run.scrap += Math.floor(a.cost * PRICES.sellFraction);
+  return true;
 }
 
 /** @param {Run} run @param {Beacon} b @param {string} name */

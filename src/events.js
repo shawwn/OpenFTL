@@ -12,7 +12,7 @@ import { parseXml, findAll, child, kids, num } from './xml.js';
  * @typedef {{name: string, minSector: number, unique: boolean, title: string,
  *   startEvent: string, events: {name: string, min: number, max: number}[]}} SectorDesc
  *
- * @typedef {{kind: 'scrap' | 'fuel' | 'missiles' | 'drones' | 'hull' | 'crew' | 'weapon', amount: number, name?: string}} Effect
+ * @typedef {{kind: 'scrap' | 'fuel' | 'missiles' | 'drones' | 'hull' | 'crew' | 'weapon' | 'augment', amount: number, name?: string}} Effect
  *
  * @typedef {{
  *   text: string, effects: Effect[], choices: {text: string, node: XNode}[],
@@ -156,6 +156,9 @@ export function readEvent(db, data, ev, rng, meets) {
       case 'weapon':
         if (c.attrs.name && data.weapons.has(c.attrs.name)) out.effects.push({ kind: 'weapon', amount: 1, name: c.attrs.name });
         break;
+      case 'augment':
+        if (c.attrs.name && data.augs.has(c.attrs.name)) out.effects.push({ kind: 'augment', amount: 1, name: c.attrs.name });
+        break;
       case 'ship': {
         if (c.attrs.load) {
           out.shipDef = db.shipDef(c.attrs.load);
@@ -227,6 +230,10 @@ export function rollReward(level, type, sector, rng, data) {
       out.push({ kind: 'weapon', amount: 1, name: w.name });
     }
   }
-  if ((t === 'drone' || t === 'augment') && !out.some((e) => e.kind === 'scrap')) out.push({ kind: 'scrap', amount: scrap });
+  if (t === 'augment') {
+    const pool = [...data.augs.values()].filter((a) => a.cost > 0 && a.rarity > 0);
+    if (pool.length) out.push({ kind: 'augment', amount: 1, name: pool[Math.floor(rng() * pool.length)].name });
+  }
+  if (t === 'drone' && !out.some((e) => e.kind === 'scrap')) out.push({ kind: 'scrap', amount: scrap });
   return out;
 }

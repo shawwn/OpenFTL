@@ -70,6 +70,14 @@ BLUEPRINTS = """
   <damage>1</damage><shots>1</shots><sp>0</sp><cooldown>2</cooldown><power>0</power>
   <image>test_bolt</image><weaponArt>test_gun</weaponArt>
 </weaponBlueprint>
+<augBlueprint name="AUTO_COOLDOWN">
+  <title>Placeholder Loader</title><desc>Weapons charge a little faster.</desc>
+  <cost>40</cost><bp>3</bp><rarity>2</rarity><stackable>true</stackable><value>0.1</value>
+</augBlueprint>
+<augBlueprint name="SHIELD_RECHARGE">
+  <title>Placeholder Shield Coil</title><desc>Shields come back a little faster.</desc>
+  <cost>45</cost><bp>3</bp><rarity>2</rarity><stackable>true</stackable><value>0.15</value>
+</augBlueprint>
 <systemBlueprint name="shields">
   <type>shields</type><maxPower>8</maxPower>
   <upgradeCost><level>20</level><level>30</level><level>40</level><level>50</level></upgradeCost>
@@ -116,6 +124,7 @@ BLUEPRINTS = """
     <drone name="TEST_DEFENSE_DRONE"/>
   </droneList>
   <weaponSlots>4</weaponSlots>
+  <aug name="SHIELD_RECHARGE"/>
   <weaponList missiles="8" count="3">
     <weapon name="TEST_LASER"/>
     <weapon name="TEST_MISSILE"/>

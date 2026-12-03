@@ -563,3 +563,20 @@ test('charge weapons can fire early with the charges they hold', async () => {
   assert.equal(world.projectiles.length, 2);
   assert.equal(p.weapons[0].charge, 0);
 });
+
+test('augments: starting augments, documented bonuses, store and selling', async () => {
+  const { run, d } = await runSetup();
+  const { augBonus } = await import('../src/combat.js');
+  const { buyAug, sellAug, storeExtras, modeledAugs } = await import('../src/campaign.js');
+  assert.deepEqual(run.ship.augs, ['SHIELD_RECHARGE']);
+  assert.equal(augBonus(run.ship, 'shieldRate'), 0.15);
+  assert.equal(modeledAugs(run).length, 2);
+  run.scrap = 200;
+  const b = run.beacons[1];
+  const name = storeExtras(run, b).augs[0];
+  assert.ok(buyAug(run, b, name));
+  assert.equal(run.ship.augs.length, 2);
+  assert.ok(sellAug(run, 1));
+  assert.equal(run.ship.augs.length, 1);
+  assert.ok(d.augs.get('AUTO_COOLDOWN').stackable);
+});
