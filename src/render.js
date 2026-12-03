@@ -51,10 +51,16 @@ export async function loadShipArt(data, ship) {
     const pimg = psheet ? await data.image(psheet.path) : null;
     art.weapons.push({ anim: wa, sheet, img, proj: pa && psheet && pimg ? { anim: pa, sheet: psheet, img: pimg } : null });
   }
-  for (const c of ship.interior.crew) {
-    if (!art.crew.has(c.cls)) art.crew.set(c.cls, await data.image(data.findPath([`img/people/${c.cls}_base.png`])));
-  }
+  for (const c of ship.interior.crew) await ensureCrewArt(data, c.cls);
   ship.art = art;
+}
+
+/** Crew sprites by species, shared by both ships so boarders draw correctly. */
+const crewArt = new Map();
+
+/** @param {GameData} data @param {string} cls */
+export async function ensureCrewArt(data, cls) {
+  if (!crewArt.has(cls)) crewArt.set(cls, await data.image(data.findPath([`img/people/${cls}_base.png`])));
 }
 
 /** Ship bounds in its own pixel space. @param {Ship} ship */
@@ -318,8 +324,15 @@ function drawShip(ctx, ship, t, ui) {
 
   // Crew (first frame of each sprite sheet, or a marker)
   for (const c of it.crew) {
-    const im = art?.crew.get(c.cls);
+    const im = crewArt.get(c.cls);
     const tx = c.x - TILE / 2, ty = c.y - TILE / 2;
+    if (c.team !== ship.side) {
+      ctx.strokeStyle = c.team === 'player' ? '#3cff8f' : '#ff4d4d';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, 13, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     if (ui.selectedCrew === c.id) {
       ctx.strokeStyle = '#ffd040';
       ctx.lineWidth = 3;
@@ -329,7 +342,7 @@ function drawShip(ctx, ship, t, ui) {
     }
     if (im) ctx.drawImage(im, 0, 0, TILE, TILE, tx, ty, TILE, TILE);
     else {
-      ctx.fillStyle = ship.side === 'player' ? '#3cff8f' : '#ff7a3c';
+      ctx.fillStyle = c.team === 'player' ? '#3cff8f' : '#ff7a3c';
       ctx.beginPath();
       ctx.arc(c.x, c.y, 7, 0, Math.PI * 2);
       ctx.fill();
@@ -341,10 +354,10 @@ function drawShip(ctx, ship, t, ui) {
       ctx.fillRect(tx + 6, ty + 1, (TILE - 12) * Math.max(0, c.hp / c.maxHp), 4);
     }
     if (c.busy) {
-      ctx.fillStyle = c.busy === 'fire' ? '#ff9a3c' : c.busy === 'breach' ? '#9fd0ff' : '#ffe066';
+      ctx.fillStyle = c.busy === 'fire' ? '#ff9a3c' : c.busy === 'breach' ? '#9fd0ff' : c.busy === 'fight' || c.busy === 'sabotage' ? '#ff6060' : '#ffe066';
       ctx.font = 'bold 11px system-ui, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(c.busy === 'fire' ? '\u2668' : '\u2692', c.x + 12, ty + 4);
+      ctx.fillText(c.busy === 'fire' ? '\u2668' : c.busy === 'fight' ? '\u2694' : c.busy === 'sabotage' ? '\u26A0' : '\u2692', c.x + 12, ty + 4);
     }
   }
 
@@ -508,16 +521,24 @@ function beam(ctx, ship, room, a) {
  */
 export function render(ctx, world, layout, ui) {
   const [player, enemy] = world.ships;
-  fitView(player, layout.player);
-  fitView(enemy, layout.enemy);
+  if (enemy) {
+    fitView(player, layout.player);
+    fitView(enemy, layout.enemy);
+  } else {
+    // No enemy ship: the player's ship gets the whole view.
+    const a = layout.player, b = layout.enemy;
+    const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+    fitView(player, { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y });
+  }
   drawBackdrop(ctx, layout.w, layout.h, world.time);
-  // Enemy panel frame
-  ctx.strokeStyle = 'rgba(255,120,90,0.25)';
-  ctx.lineWidth = 1;
-  roundRect(ctx, layout.enemy.x, layout.enemy.y, layout.enemy.w, layout.enemy.h, 12);
-  ctx.stroke();
+  if (enemy) {
+    ctx.strokeStyle = 'rgba(255,120,90,0.25)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, layout.enemy.x, layout.enemy.y, layout.enemy.w, layout.enemy.h, 12);
+    ctx.stroke();
+  }
   drawShip(ctx, player, world.time, { targeting: false, targets: new Map(), selectedCrew: ui.selectedCrew ?? null });
-  drawShip(ctx, enemy, world.time, ui);
+  if (enemy) drawShip(ctx, enemy, world.time, ui);
   drawProjectiles(ctx, world);
   drawEvents(ctx, world);
 }

@@ -21,7 +21,8 @@ const esc = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&a
  * @typedef {{
  *   data: import('./data.js').GameData, events: import('./events.js').EventDB,
  *   ship: import('./combat.js').Ship, rng: () => number,
- *   fight: (blueprint: string, sector: number, surrender: {threshold: number, offer: () => Promise<boolean>} | null) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
+ *   fight: (blueprint: string, sector: number, surrender: {threshold: number, offer: () => Promise<boolean>} | null,
+ *     boarders?: {count: number, cls: string} | null) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
  *   restore: (ship: import('./combat.js').Ship) => void,
  *   quit: () => void,
  * }} Host
@@ -199,7 +200,10 @@ async function fleetFight() {
 async function chain(start) {
   const r = /** @type {Run} */ (run);
   let node = r.events.resolve(start, r.rng);
-  const st = { shipDef: /** @type {XNode | null} */ (null), blueprint: '', hostile: false, calm: false, store: false };
+  const st = {
+    shipDef: /** @type {XNode | null} */ (null), blueprint: '', hostile: false, calm: false, store: false,
+    boarders: /** @type {{count: number, cls: string} | null} */ (null),
+  };
   let guard = 0;
   while (node && guard++ < 40) {
     const out = readEvent(r.events, r.data, node, r.rng, (req, lvl) => meetsReq(r, req, lvl));
@@ -207,6 +211,7 @@ async function chain(start) {
     if (out.hostile) st.hostile = true;
     if (out.calm) { st.calm = true; st.hostile = false; }
     if (out.store || /STORE/i.test(node.attrs.name ?? '')) st.store = true;
+    if (out.boarders) st.boarders = out.boarders;
     const effects = [...out.effects];
     if (out.rewardType) effects.push(...rollReward(out.rewardLevel, out.rewardType, r.sectorIndex, r.rng, r.data));
     const lines = applyEffects(r, effects);
@@ -229,14 +234,15 @@ async function playEvent(start) {
   busy = true;
   const r = run, h = host;
   const st = await chain(start);
-  if (st.hostile && st.blueprint) {
+  const shipFight = st.hostile && st.blueprint;
+  if (shipFight || st.boarders) {
     const sur = st.shipDef ? child(st.shipDef, 'surrender') : null;
     const lo = Number(sur?.attrs.min ?? 0), hi = Number(sur?.attrs.max ?? lo);
     const offers = sur && sur.attrs.load && r.rng() < Number(sur.attrs.chance ?? 1);
-    const result = await h.fight(st.blueprint, r.sectorIndex, offers ? {
+    const result = await h.fight(shipFight ? st.blueprint : '', r.sectorIndex, offers && shipFight ? {
       threshold: Math.round(lo + r.rng() * (hi - lo)),
       offer: async () => (await chain(/** @type {string} */ (sur.attrs.load))).calm,
-    } : null);
+    } : null, st.boarders);
     if (result === 'lost') {
       r.over = 'lost';
       busy = false;
@@ -249,7 +255,14 @@ async function playEvent(start) {
       await ask('You jump away and leave the fight behind.', [], ['Continue...']);
       closeModal();
     } else if (result === 'hull' || result === 'crew') {
-      const after = st.shipDef ? child(st.shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(st.shipDef, 'destroyed') : null;
+      const after = shipFight && st.shipDef ? child(st.shipDef, result === 'crew' ? 'deadCrew' : 'destroyed') ?? child(st.shipDef, 'destroyed') : null;
+      if (!shipFight) {
+        await ask('The boarders are dealt with.', [], ['Continue...']);
+        closeModal();
+        busy = false;
+        drawMap();
+        return;
+      }
       if (after) {
         busy = false;
         await playEvent(after);

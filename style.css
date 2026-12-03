@@ -154,3 +154,4 @@ button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; borde
 .pause.jump.ready { background: #ff9a3c; color: #2a1200; border: 0; }
 #run-map rect.fleet { fill: rgba(255, 60, 60, 0.18); }
 #run-map .bc.taken circle { stroke: #ff5050; }
+#beam.ready { background: #5ee0c0; color: #05221b; border: 0; }

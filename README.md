@@ -18,6 +18,7 @@ OpenFTL contains **no game content**. It plays using the data file from your own
 * **Systems**: `+` and `−` add or remove reactor power. Shields take power in pairs (two bars per shield layer).
 * **Weapons**: tap a weapon card, then tap a room on the enemy ship to aim. The round button powers a weapon on or off. With **Autofire** on, weapons keep firing at their target.
 * **Crew**: tap a crew member (on the ship or in the Crew tab), then tap a room to send them there. Crew fight fires, patch breaches and repair systems in the room they are in. Someone has to be at the helm for the ship to dodge; crew at stations also speed up weapons, shields and engines.
+* **Teleporter** (ships that have one): put crew in the teleporter room, then use Send crew in the Crew tab and tap an enemy room. Recall brings them back once it recharges. Crew still aboard an enemy ship when it breaks apart are lost.
 * **Doors**: tap a door to open or close it. Purple doors are airlocks: opening one vents that room to space, which puts out fires (and suffocates anyone inside). The Crew tab has open all and close all buttons.
 * **Pause**: the button at the top, or Space on a keyboard. Keys 1 to 9 select weapons.
 
@@ -42,7 +43,9 @@ This is the first playable slice: one ship against one enemy.
 
 * The pursuing fleet: it moves only when you jump, and beacons it reaches become hard fights that pay only fuel
 
-Not yet: environments (asteroids, nebulas, suns), crew boarding and hand to hand fighting, drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
+* Boarding: crew teleporter (send crew from the teleporter room to an enemy room, and recall them), hand to hand fighting, boarders sabotaging systems, enemies that board you, and boarding parties from events
+
+Not yet: environments (asteroids, nebulas, suns), drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

@@ -45,7 +45,7 @@ for (const [label, files] of [
     assert.deepEqual(d.expandList('TEST_ENEMY_WEAPONS'), ['TEST_LASER', 'TEST_ION', 'TEST_MISSILE']);
     assert.ok(d.weaponAnims.get('test_gun'));
     const lay = await d.layout('testbed');
-    assert.equal(lay.rooms.length, 7);
+    assert.equal(lay.rooms.length, 8);
     assert.equal(lay.mounts.length, 3);
     assert.equal(lay.hull.w, 330);
     assert.equal(d.shipImagePath('raider'), 'img/ships_glow/raider_base.png');
@@ -324,4 +324,70 @@ test('the pursuing fleet advances only on jumps and overtakes beacons', async ()
   assert.ok(Math.abs(run.fleetX - (FLEET.start + 6 * FLEET.step)) < 1e-9);
   assert.ok(overtaken(run, startBeacon));
   assert.equal(fleetShip(run), 'TEST_RAIDER');
+});
+
+import { teamCrew, teleportSend, teleportRecall, teleportReady } from '../src/combat.js';
+import { addCrew, transferCrew } from '../src/interior.js';
+
+test('crew of opposing teams fight; mantis hit twice as hard', async () => {
+  const { p, world } = await setup(3);
+  const it = p.interior;
+  const room = p.systems.get('oxygen').room;
+  const def = addCrew(it, 'human', room, 'Defender', 'player');
+  const a = addCrew(it, 'human', room, 'A', 'enemy');
+  tick(world, 1);
+  const humanHit = def.maxHp - def.hp;
+  assert.ok(humanHit > 0 && a.hp < a.maxHp);
+  def.hp = def.maxHp; it.crew = it.crew.filter((c) => c !== a);
+  addCrew(it, 'mantis', room, 'B', 'enemy');
+  tick(world, 1);
+  assert.ok(Math.abs((def.maxHp - def.hp) - humanHit * 2) < 1);
+});
+
+test('boarders wreck systems, and a wrecked system costs a hull point', async () => {
+  const { p, world } = await setup(4);
+  const it = p.interior;
+  const med = p.systems.get('medbay');
+  addCrew(it, 'human', med.room, 'Saboteur', 'enemy');
+  const hull = p.hull;
+  tick(world, 12);
+  assert.ok(med.damage >= med.level, `medbay damage ${med.damage}`);
+  assert.equal(p.hull, hull - 1);
+});
+
+test('teleporter sends crew over, ignores shields, and brings them back', async () => {
+  const { p, e, world } = await setup(5);
+  const tele = p.systems.get('teleporter');
+  assert.ok(tele);
+  setSystemPower(p, 'medbay', 0);
+  setSystemPower(p, 'teleporter', 1);
+  const it = p.interior;
+  orderMove(it, it.crew[1], tele.room);
+  tick(world, 21);
+  assert.ok(teleportReady(p));
+  const room = e.systems.get('oxygen').room; // nobody there to fight
+  assert.equal(teleportSend(world, p, room), 1);
+  assert.equal(e.interior.crew.filter((c) => c.team === 'player').length, 1);
+  tick(world, 21);
+  assert.equal(teleportRecall(world, p), 1);
+  assert.equal(teamCrew(world, 'player').length, 3);
+});
+
+test('crew aboard a ship that breaks apart are lost', async () => {
+  const { p, e, world } = await setup(6);
+  const c = p.interior.crew[2];
+  transferCrew(p.interior, e.interior, c, e.layout.rooms[0].id);
+  e.hull = 1;
+  e.systems.get('engines').power = 0;
+  const missile = p.weapons.findIndex((w) => w.bp.name === 'TEST_MISSILE');
+  aim(p, missile, e.layout.rooms[1].id);
+  tick(world, 12);
+  assert.ok(e.dead);
+  assert.equal(teamCrew(world, 'player').length, 2);
+});
+
+test('boarder events read', async () => {
+  const { d, ev, rng } = await runSetup();
+  const out = readEvent(ev, d, ev.resolve('TEST_BOARDERS', rng), rng, () => true);
+  assert.deepEqual(out.boarders, { count: 2, cls: 'human' });
 });

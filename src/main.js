@@ -3,11 +3,12 @@ import { openArchives } from './archive.js';
 import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
-  evasion, maxShieldLayers, weaponReady, SUBSYSTEMS,
+  evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
+  gatherCrew,
 } from './combat.js';
-import { enemyAI } from './ai.js';
-import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT } from './render.js';
-import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom, skillLevel } from './interior.js';
+import { enemyAI, boarderAI } from './ai.js';
+import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
+import { orderMove, crewNear, doorNear, setDoor, setAllDoors, shipO2, crewRoom, skillLevel, addCrew } from './interior.js';
 import { TILE } from './data.js';
 import { saveFiles, loadFiles, clearFiles } from './store.js';
 import { EventDB } from './events.js';
@@ -34,6 +35,14 @@ let paused = false;
 let selected = null;
 /** @type {number | null} selected crew id */
 let selectedCrew = null;
+/** True while choosing where to send crew with the teleporter. */
+let beaming = false;
+
+/** Player crew wherever they are, with the ship they are on. */
+function myCrew() {
+  if (!world) return [];
+  return world.ships.flatMap((ship) => ship.interior.crew.filter((c) => c.team === 'player').map((c) => ({ c, ship })));
+}
 
 // ------------------------------------------------------------ errors
 
@@ -140,12 +149,22 @@ async function startRun(resume = false) {
   const d = data, ev = events;
   startCampaign({
     data: d, events: ev, ship: player, rng,
-    fight: async (blueprint, sector, offer) => {
-      const bp = d.ships.get(blueprint);
+    fight: async (blueprint, sector, offer, boarders) => {
+      const bp = blueprint ? d.ships.get(blueprint) : undefined;
       const lay = bp ? await d.layout(bp.layout) : null;
-      if (!bp || !lay || !lay.rooms.length) return 'hull'; // unreadable ship: treat as a won fight
-      const enemy = makeShip(d, bp, lay, 'enemy', rng, { sector });
-      await loadShipArt(d, enemy);
+      let enemy = null;
+      if (bp && lay && lay.rooms.length) {
+        enemy = makeShip(d, bp, lay, 'enemy', rng, { sector });
+        await loadShipArt(d, enemy);
+      } else if (!boarders?.count) return 'hull'; // unreadable ship and nothing else: treat as won
+      if (boarders?.count) {
+        await ensureCrewArt(d, boarders.cls);
+        const rooms = player.layout.rooms;
+        for (let k = 0; k < boarders.count; k++) {
+          const room = rooms[Math.floor(rng() * rooms.length)]?.id ?? 0;
+          addCrew(player.interior, boarders.cls, room, `Boarder ${k + 1}`, 'enemy');
+        }
+      }
       showRun(false);
       beginWorld(player, enemy, rng);
       player.ftl = 0;
@@ -153,6 +172,10 @@ async function startRun(resume = false) {
       $('jump').hidden = false;
       return new Promise((resolve) => {
         fightDone = (r) => {
+          if (world) {
+            gatherCrew(world);
+            player.interior.crew = player.interior.crew.filter((c) => c.team === 'player');
+          }
           fightDone = null;
           surrender = null;
           $('jump').hidden = true;
@@ -186,7 +209,7 @@ let offering = false;
 function checkSurrender() {
   if (!world || !surrender || offering) return;
   const enemy = world.ships[1];
-  if (enemy.dead || enemy.hull > surrender.threshold) return;
+  if (!enemy || enemy.dead || enemy.hull > surrender.threshold) return;
   const offer = surrender;
   surrender = null;
   offering = true;
@@ -232,11 +255,12 @@ async function startBattle(keep = null) {
   status.textContent = '';
 }
 
-/** @param {Ship} player @param {Ship} enemy @param {() => number} rng */
+/** @param {Ship} player @param {Ship | null} enemy @param {() => number} rng */
 function beginWorld(player, enemy, rng) {
   world = makeWorld(player, enemy, rng);
   selected = null;
   selectedCrew = null;
+  beaming = false;
   paused = false;
   ended = false;
   for (const w of player.weapons) w.target = null;
@@ -313,10 +337,9 @@ function buildPanel() {
 
 function buildCrewRow() {
   if (!world) return;
-  const player = world.ships[0];
   const el = $('crew');
   el.innerHTML = '';
-  for (const c of player.interior.crew) {
+  for (const { c } of myCrew()) {
     const div = document.createElement('div');
     div.className = 'crew';
     div.dataset.id = String(c.id);
@@ -324,7 +347,7 @@ function buildCrewRow() {
     div.onclick = () => {
       selected = null;
       selectedCrew = selectedCrew === c.id ? null : c.id;
-      if (selectedCrew !== null) flash('Tap a room on your ship');
+      if (selectedCrew !== null) flash('Tap a room to send them there');
     };
     el.append(div);
   }
@@ -407,7 +430,8 @@ function updatePanel() {
   }
   const player = world.ships[0];
   $('hud-player').innerHTML = hudHtml(player);
-  $('hud-enemy').innerHTML = hudHtml(world.ships[1]);
+  const foe = world.ships[1];
+  $('hud-enemy').innerHTML = foe ? hudHtml(foe) : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
   $('reactor').innerHTML = `<b>${freePower(player)}</b>free<br>${usedPower(player)}/${player.reactor}`;
   for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('systems').querySelectorAll('.sys'))) {
     const s = player.systems.get(div.dataset.sys ?? '');
@@ -438,20 +462,32 @@ function updatePanel() {
     /** @type {HTMLElement} */ (c.querySelector('.chg > i')).style.width = `${(w.charge / w.bp.cooldown) * 100}%`;
   });
   const chips = /** @type {NodeListOf<HTMLElement>} */ ($('crew').querySelectorAll('.crew'));
-  const alive = new Map(player.interior.crew.map((c) => [String(c.id), c]));
+  const alive = new Map(myCrew().map((m) => [String(m.c.id), m]));
   if (chips.length !== alive.size) buildCrewRow();
   for (const chip of chips) {
-    const c = alive.get(chip.dataset.id ?? '');
-    if (!c) continue;
+    const m = alive.get(chip.dataset.id ?? '');
+    if (!m) continue;
+    const c = m.c;
     chip.classList.toggle('sel', selectedCrew === c.id);
     /** @type {HTMLElement} */ (chip.querySelector('.hp > i')).style.width = `${Math.max(0, (c.hp / c.maxHp) * 100)}%`;
-    const sys = [...player.systems.values()].find((s) => s.room === crewRoom(player.interior, c));
-    const where = c.path.length ? 'moving' : c.busy === 'fire' ? 'fighting fire' : c.busy === 'breach' ? 'patching hull' : c.busy === 'repair' ? 'repairing' : sys ? (SYSTEM_SHORT[/** @type {keyof typeof SYSTEM_SHORT} */ (sys.name)] ?? sys.name) : 'idle';
+    const sys = [...m.ship.systems.values()].find((s) => s.room === crewRoom(m.ship.interior, c));
+    const busy = { fire: 'fighting fire', breach: 'patching hull', repair: 'repairing', fight: 'fighting', sabotage: 'sabotaging' }[c.busy];
+    let where = c.path.length ? 'moving' : busy ?? (sys ? (SYSTEM_SHORT[/** @type {keyof typeof SYSTEM_SHORT} */ (sys.name)] ?? sys.name) : 'idle');
+    if (m.ship !== player) where = `aboard enemy \u00b7 ${where}`;
     const ranks = (['pilot', 'engines', 'shields']).map((k) => skillLevel(c, /** @type {any} */ (k)));
     const stars = ranks.some((r) => r > 0) ? ` \u00b7 P${ranks[0]} E${ranks[1]} S${ranks[2]}` : '';
     /** @type {HTMLElement} */ (chip.querySelector('.m')).textContent = where + stars;
   }
   if (selectedCrew !== null && !alive.has(String(selectedCrew))) selectedCrew = null;
+  const tele = player.systems.get('teleporter');
+  const tb = $('tele');
+  tb.hidden = !tele || !world.ships[1];
+  if (!tb.hidden) {
+    const ready = teleportReady(player);
+    $('beam').textContent = beaming ? 'Pick a room' : ready ? 'Send crew' : `Teleporter ${Math.floor(player.teleT * 100)}%`;
+    $('beam').classList.toggle('ready', ready);
+    $('recall').hidden = !myCrew().some((m) => m.ship !== player);
+  }
   const jb = $('jump');
   if (!jb.hidden) {
     jb.classList.toggle('ready', player.ftl >= 1);
@@ -499,39 +535,66 @@ window.addEventListener('orientationchange', () => setTimeout(resize, 200));
 canvas.addEventListener('pointerdown', (ev) => {
   if (!world) return;
   const [player, enemy] = world.ships;
-  if (selected !== null) {
+  if (selected !== null && enemy) {
     const room = roomAt(enemy, ev.clientX, ev.clientY);
     if (room) aim(player, selected, room.id);
     selected = null;
     return;
   }
-  if (!player.view) return;
-  const p = toLocal(player, ev.clientX, ev.clientY);
-  // Touch targets scale up when the ship is drawn small.
-  const reach = Math.max(TILE * 0.55, 22 / player.view.s);
-  const it = player.interior;
-  const c = crewNear(it, p.x, p.y, reach);
-  if (c) {
-    selectedCrew = selectedCrew === c.id ? null : c.id;
+  if (beaming && enemy) {
+    const room = roomAt(enemy, ev.clientX, ev.clientY);
+    beaming = false;
+    if (!room) return;
+    const n = teleportSend(world, player, room.id);
+    flash(n ? `${n} crew sent over` : 'Put crew in the teleporter room first');
     return;
   }
-  if (selectedCrew !== null) {
-    const who = it.crew.find((m) => m.id === selectedCrew);
-    const room = roomAt(player, ev.clientX, ev.clientY);
-    if (who && room) {
-      if (!orderMove(it, who, room.id)) flash('Room is full');
-      selectedCrew = null;
+  // Which ship was tapped?
+  const ships = enemy && roomAt(enemy, ev.clientX, ev.clientY) && !roomAt(player, ev.clientX, ev.clientY) ? [enemy, player] : [player, enemy].filter(Boolean);
+  for (const ship of /** @type {Ship[]} */ (ships)) {
+    if (!ship.view) continue;
+    const p = toLocal(ship, ev.clientX, ev.clientY);
+    // Touch targets scale up when the ship is drawn small.
+    const reach = Math.max(TILE * 0.55, 22 / ship.view.s);
+    const it = ship.interior;
+    const c = crewNear({ ...it, crew: it.crew.filter((m) => m.team === 'player') }, p.x, p.y, reach);
+    if (c) {
+      selectedCrew = selectedCrew === c.id ? null : c.id;
       return;
     }
-  }
-  const d = doorNear(it, p.x, p.y, Math.max(TILE * 0.4, 18 / player.view.s));
-  if (d >= 0) {
-    const doors = player.systems.get('doors');
-    if (doors && capacity(doors) <= 0) flash('Door control is damaged');
-    else setDoor(it, d);
-    return;
+    if (selectedCrew !== null) {
+      const who = it.crew.find((m) => m.id === selectedCrew);
+      const room = roomAt(ship, ev.clientX, ev.clientY);
+      if (who && room) {
+        if (!orderMove(it, who, room.id)) flash('Room is full');
+        selectedCrew = null;
+        return;
+      }
+    }
+    if (ship === player) {
+      const d = doorNear(it, p.x, p.y, Math.max(TILE * 0.4, 18 / ship.view.s));
+      if (d >= 0) {
+        const doors = player.systems.get('doors');
+        if (doors && capacity(doors) <= 0) flash('Door control is damaged');
+        else setDoor(it, d);
+        return;
+      }
+    }
   }
   selectedCrew = null;
+});
+
+$('beam').addEventListener('click', () => {
+  if (!world) return;
+  if (!teleportReady(world.ships[0])) { flash('Teleporter is charging'); return; }
+  beaming = !beaming;
+  selected = null;
+  if (beaming) flash('Tap a room on the enemy ship');
+});
+$('recall').addEventListener('click', () => {
+  if (!world) return;
+  const n = teleportRecall(world, world.ships[0]);
+  flash(n ? `${n} crew brought back` : 'Teleporter is charging');
 });
 
 function showOverlay(title, text, buttons) {
@@ -560,6 +623,7 @@ let last = performance.now();
 let acc = 0;
 let panelT = 0;
 let ended = false;
+let boarderT = 0;
 const DT = 1 / 60;
 
 function frame(/** @type {number} */ now) {
@@ -572,6 +636,12 @@ function frame(/** @type {number} */ now) {
     acc += elapsed;
     while (acc >= DT) {
       step(world, DT, enemyAI);
+      boarderT -= DT;
+      if (boarderT <= 0) {
+        boarderT = 1;
+        // Boarders on our ship are steered here when no enemy ship is around to do it.
+        if (!world.ships[1]) boarderAI(world.ships[0], 'enemy');
+      }
       acc -= DT;
     }
   }
@@ -581,27 +651,35 @@ function frame(/** @type {number} */ now) {
   }
   /** @type {Map<number, number[]>} */
   const targets = new Map();
+  if (!world) return;
   world.ships[0].weapons.forEach((w, i) => {
     if (w.target === null) return;
     targets.set(w.target, [...(targets.get(w.target) ?? []), i]);
   });
-  render(ctx, world, view, { targeting: selected !== null, targets, selectedCrew });
+  render(ctx, world, view, { targeting: selected !== null || beaming, targets, selectedCrew });
   panelT -= elapsed;
   if (panelT <= 0) {
     panelT = 0.1;
     updatePanel();
   }
   const [player, enemy] = world.ships;
-  if (!ended && (player.deadT > 1.6 || enemy.deadT > 1.6)) {
+  const repelled = !enemy && !player.dead && teamCrew(world, 'enemy').length === 0;
+  if (!ended && repelled && fightDone) {
+    ended = true;
+    fightDone('crew');
+    return;
+  }
+  if (!ended && (player.deadT > 1.6 || (enemy && enemy.deadT > 1.6))) {
     selectedCrew = null;
     ended = true;
     const keep = player;
     if (fightDone) {
       const done = fightDone;
       if (player.dead) done('lost');
-      else done(enemy.lostBy === 'crew' ? 'crew' : 'hull');
+      else done(enemy?.lostBy === 'crew' ? 'crew' : 'hull');
       return;
     }
+    if (!enemy) return;
     if (player.dead) {
       showOverlay('Ship lost', player.lostBy === 'crew' ? 'Your whole crew was lost.' : 'Your ship was destroyed.', [
         ['Try again', async () => { ended = false; await startBattle(); }],

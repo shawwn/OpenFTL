@@ -17,7 +17,7 @@ import { parseXml, findAll, child, kids, num } from './xml.js';
  * @typedef {{
  *   text: string, effects: Effect[], choices: {text: string, node: XNode}[],
  *   shipDef: XNode | null, shipBlueprint: string, hostile: boolean, calm: boolean, store: boolean,
- *   rewardLevel: string, rewardType: string,
+ *   rewardLevel: string, rewardType: string, boarders: {count: number, cls: string} | null,
  * }} Outcome
  */
 
@@ -129,7 +129,7 @@ export function readEvent(db, data, ev, rng, meets) {
   const out = {
     text: db.text(data, child(ev, 'text'), rng),
     effects: [], choices: [], shipDef: null, shipBlueprint: '', hostile: false, calm: false, store: false,
-    rewardLevel: '', rewardType: '',
+    rewardLevel: '', rewardType: '', boarders: null,
   };
   const roll = (/** @type {XNode} */ n) => {
     const lo = num(n.attrs.min), hi = num(n.attrs.max, lo);
@@ -168,6 +168,11 @@ export function readEvent(db, data, ev, rng, meets) {
       case 'store':
         out.store = true;
         break;
+      case 'boarders': {
+        const count = roll(c);
+        if (count > 0) out.boarders = { count, cls: c.attrs.class ?? 'human' };
+        break;
+      }
       case 'choice': {
         const req = c.attrs.req;
         if (req && !meets(req, num(c.attrs.lvl, 1))) break;

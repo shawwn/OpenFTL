@@ -73,6 +73,7 @@ BLUEPRINTS = """
     <weapons power="3" room="4" start="true"/>
     <medbay power="1" room="5" start="true"/>
     <doors power="1" room="6" start="true"/>
+    <teleporter power="1" room="7" start="true"/>
   </systemList>
   <weaponSlots>4</weaponSlots>
   <weaponList missiles="8" count="3">
@@ -81,7 +82,7 @@ BLUEPRINTS = """
     <weapon name="TEST_ION"/>
   </weaponList>
   <health amount="30"/>
-  <maxPower amount="8"/>
+  <maxPower amount="9"/>
   <crewCount amount="3" class="human"/>
 </shipBlueprint>
 """
@@ -134,6 +135,7 @@ SECTORS = """
   <event name="TEST_HOSTILE" min="4" max="6"/>
   <event name="TEST_STORE" min="1" max="1"/>
   <event name="TEST_CACHE" min="2" max="3"/>
+  <event name="TEST_BOARDERS" min="1" max="1"/>
 </sectorDescription>
 <sectorDescription name="TEST_SECTOR_B" minSector="1" unique="false">
   <nameList><name>Test Drift</name></nameList>
@@ -152,6 +154,7 @@ EVENTS = """
 <eventList name="TEST_HOSTILE">
   <event><text load="TEST_TEXTS"/><ship load="TEST_RAIDER_SHIP" hostile="true"/></event>
 </eventList>
+<event name="TEST_BOARDERS"><text>Placeholder intruders beam aboard!</text><boarders min="2" max="2" class="human"/></event>
 <event name="TEST_STORE"><text>A placeholder trading post.</text><store/></event>
 <event name="TEST_CACHE">
   <text>A placeholder crate drifts nearby.</text>
@@ -181,8 +184,8 @@ EVENT_SHIPS = """
 
 # Player ship: a 6 x 3 tile arrangement. Rooms: id x y w h.
 TESTBED_ROOMS = [(0, 6, 1, 1, 1), (1, 4, 0, 2, 1), (2, 0, 1, 2, 1), (3, 4, 2, 2, 1),
-                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1)]
-TESTBED_DOORS = [(0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
+                 (4, 2, 0, 2, 2), (5, 2, 2, 2, 1), (6, 4, 1, 2, 1), (7, 0, 2, 2, 1)]
+TESTBED_DOORS = [(0, 2, 2, 7, 0), (0, 1, 2, -1, 1), (2, 1, 2, 4, 1), (4, 1, 4, 6, 1), (6, 1, 6, 0, 1), (4, 2, 6, 3, 0), (2, 2, 4, 5, 0), (4, 1, 6, 1, 0)]
 # Enemy: tall arrangement.
 RAIDER_ROOMS = [(0, 1, 0, 1, 1), (1, 0, 1, 2, 1), (2, 0, 4, 2, 1), (3, 0, 2, 2, 2), (4, 2, 2, 1, 2)]
 RAIDER_DOORS = [(0, 1, 1, -1, 1), (1, 1, 0, 1, 0), (1, 2, 1, 3, 0), (1, 4, 3, 2, 0), (2, 2, 3, 4, 1)]

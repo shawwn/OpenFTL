@@ -10,6 +10,7 @@
 
 import {
   buildInterior, addCrew, stepInterior, crewIn, igniteRoom, breachRoom, hurtRoom, INTERIOR, skillLevel,
+  transferCrew,
 } from './interior.js';
 
 // Values marked "game" match published descriptions of the original game's
@@ -24,6 +25,8 @@ export const RULES = {
   ftlBaseSec: 67.9,          // game: FTL drive charge time at engine level 1, unmanned
   ftlPerEngineLevel: 0.25,   // estimate: extra charge rate per engine power above 1
   ftlManned: [0.1, 0.17, 0.25],  // game: FTL charge rate bonus from crew in engines, by skill rank
+  teleportSec: [0, 20, 15, 10], // estimate: teleporter recharge by system level
+  teleportMax: 4,            // crew sent per use
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -44,12 +47,12 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
- *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number,
+ *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
  * @typedef {{type: string, ship: Ship, room?: number, amount?: number, weapon?: WeaponBP, t: number, aim?: {x: number, y: number}}} FxEvent
- * @typedef {{ships: [Ship, Ship], projectiles: Projectile[], events: FxEvent[], time: number, rng: () => number}} World
+ * @typedef {{ships: Ship[], projectiles: Projectile[], events: FxEvent[], time: number, rng: () => number}} World
  */
 
 /**
@@ -101,13 +104,13 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   if (!classes.length && side === 'enemy') classes.push(...stationRooms.slice(0, 3).map(() => 'human'));
   classes.forEach((cls, k) => {
     const room = stationRooms[k] ?? layout.rooms[k % Math.max(1, layout.rooms.length)]?.id ?? 0;
-    addCrew(interior, cls, room, `${cls[0].toUpperCase()}${cls.slice(1)} ${k + 1}`);
+    addCrew(interior, cls, room, `${cls[0].toUpperCase()}${cls.slice(1)} ${k + 1}`, side);
   });
 
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -250,14 +253,69 @@ export function systemInRoom(ship, room) {
   return null;
 }
 
-/** @param {Ship} player @param {Ship} enemy @param {() => number} [rng] @returns {World} */
+/**
+ * A fight. The enemy can be null for trouble with no ship around (boarders, hazards).
+ * @param {Ship} player @param {Ship | null} enemy @param {() => number} [rng] @returns {World}
+ */
 export function makeWorld(player, enemy, rng = Math.random) {
-  return { ships: [player, enemy], projectiles: [], events: [], time: 0, rng };
+  return { ships: enemy ? [player, enemy] : [player], projectiles: [], events: [], time: 0, rng };
 }
 
-/** @param {World} world @param {Ship} ship */
-function other(world, ship) {
-  return world.ships[0] === ship ? world.ships[1] : world.ships[0];
+/** @param {World} world @param {Ship} ship @returns {Ship | undefined} */
+export function other(world, ship) {
+  return world.ships.find((s) => s !== ship);
+}
+
+/** Living crew of one team, wherever they are. @param {World} world @param {'player' | 'enemy'} team */
+export function teamCrew(world, team) {
+  return world.ships.flatMap((s) => s.interior.crew.filter((c) => c.team === team));
+}
+
+/** @param {Ship} ship */
+export function teleportReady(ship) {
+  const t = ship.systems.get('teleporter');
+  return !!t && t.power > 0 && capacity(t) > 0 && ship.teleT >= 1;
+}
+
+/**
+ * Beam own crew standing in the teleporter room to a room on the other ship.
+ * Teleporters ignore shields.
+ * @param {World} world @param {Ship} ship @param {number} room
+ */
+export function teleportSend(world, ship, room) {
+  const foe = other(world, ship);
+  const t = ship.systems.get('teleporter');
+  if (!foe || foe.dead || !t || !teleportReady(ship)) return 0;
+  const going = crewIn(ship.interior, t.room, ship.side).slice(0, RULES.teleportMax);
+  let n = 0;
+  for (const c of going) if (transferCrew(ship.interior, foe.interior, c, room)) n++;
+  if (n) ship.teleT = 0;
+  return n;
+}
+
+/** Bring own crew back from the other ship. @param {World} world @param {Ship} ship */
+export function teleportRecall(world, ship) {
+  const foe = other(world, ship);
+  const t = ship.systems.get('teleporter');
+  if (!foe || !t || !teleportReady(ship)) return 0;
+  const away = foe.interior.crew.filter((c) => c.team === ship.side).slice(0, RULES.teleportMax);
+  let n = 0;
+  for (const c of away) if (transferCrew(foe.interior, ship.interior, c, t.room)) n++;
+  if (n) ship.teleT = 0;
+  return n;
+}
+
+/** Bring every crew member home once a fight is over. @param {World} world */
+export function gatherCrew(world) {
+  for (const ship of world.ships) {
+    const foe = other(world, ship);
+    if (!foe) continue;
+    for (const c of [...foe.interior.crew]) {
+      if (c.team !== ship.side) continue;
+      const room = ship.systems.get('teleporter')?.room ?? ship.layout.rooms[0]?.id ?? 0;
+      transferCrew(foe.interior, ship.interior, c, room);
+    }
+  }
 }
 
 /** @param {Weapon} w @param {Ship} ship */
@@ -269,7 +327,7 @@ export function weaponReady(w, ship) {
 function fire(world, ship, i) {
   const w = ship.weapons[i];
   const target = other(world, ship);
-  if (w.target === null || target.dead) return;
+  if (w.target === null || !target || target.dead) return;
   ship.missiles -= w.bp.missiles;
   const isBeam = w.bp.type === 'BEAM';
   const shots = isBeam ? 1 : w.bp.shots;
@@ -327,11 +385,15 @@ function resolve(world, p) {
     clampPower(ship);
   }
   world.events.push({ ...ev, type: 'hit', amount: damage });
-  if (ship.hull <= 0) {
-    ship.dead = true;
-    ship.lostBy = 'hull';
-    world.events.push({ ...ev, type: 'destroyed' });
-  }
+  if (ship.hull <= 0) destroy(world, ship, ev);
+}
+
+/** A ship breaks apart; anyone from the other side still aboard is lost. @param {World} world @param {Ship} ship @param {any} ev */
+function destroy(world, ship, ev) {
+  ship.dead = true;
+  ship.lostBy = 'hull';
+  ship.interior.crew = ship.interior.crew.filter((c) => c.team === ship.side);
+  world.events.push({ ...ev, type: 'destroyed' });
 }
 
 /** @param {Ship} ship @param {Sys | undefined} sys @param {number} amount */
@@ -399,9 +461,31 @@ export function step(world, dt, ai) {
           clampPower(ship);
         }
       },
+      owner: ship.side,
+      sabotage: (room, amount) => {
+        const s = systemInRoom(ship, room);
+        if (!s || s.damage >= s.level) return false;
+        s.repairT -= amount;
+        if (s.repairT <= -1) {
+          s.repairT = 0;
+          s.damage += 1;
+          clampPower(ship);
+          // game: a system wrecked by sabotage also costs a point of hull.
+          if (s.damage >= s.level) {
+            ship.hull = Math.max(0, ship.hull - 1);
+            if (ship.hull <= 0) destroy(world, ship, { ship, room, t: world.time });
+          }
+        }
+        return true;
+      },
       repairSystem: (room, amount) => {
         const s = systemInRoom(ship, room);
-        if (!s || s.damage <= 0) return false;
+        if (!s || (s.damage <= 0 && s.repairT >= 0)) return false;
+        if (s.repairT < 0) {
+          s.repairT = Math.min(0, s.repairT + amount);
+          return true;
+        }
+        if (s.damage <= 0) return false;
         s.repairT += amount;
         if (s.repairT >= 1) {
           s.repairT = 0;
@@ -410,11 +494,18 @@ export function step(world, dt, ai) {
         return true;
       },
     });
-    if (!ship.interior.crew.length && !ship.dead) {
+    if (ship.dead) continue;
+    if (!teamCrew(world, ship.side).length) {
       ship.dead = true;
       ship.lostBy = 'crew';
       world.events.push({ type: 'crewlost', ship, t: world.time });
       continue;
+    }
+    // Teleporter recharge
+    const tele = ship.systems.get('teleporter');
+    if (tele && tele.power > 0 && capacity(tele) > 0) {
+      const sec = RULES.teleportSec[Math.min(capacity(tele), RULES.teleportSec.length - 1)] || 20;
+      ship.teleT = Math.min(1, ship.teleT + dt / sec);
     }
     // Weapons
     ship.weapons.forEach((w, i) => {

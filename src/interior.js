@@ -27,7 +27,13 @@ export const INTERIOR = {
   medbayHealPerPower: 6.5, // hp per second per medbay power bar
   doorHoldSec: 0.7,        // a door stays open this long after crew pass
   repairSec: 6,            // crew-seconds to fix one damaged bar
+  fightDps: 8,             // estimate: hand to hand damage per second, before race and skill
+  sabotageSec: 9,          // estimate: crew-seconds for boarders to break one system bar
+  combatSkillBonus: 0.1,   // game: +10% fighting damage per combat skill rank
 };
+
+/** Races with documented fighting multipliers; anything else fights at 1x. */
+export const RACE_COMBAT = { mantis: 2, engi: 0.5 };
 
 /**
  * @typedef {{i: number, room: number, tx: number, ty: number, n: number[]}} Tile
@@ -35,7 +41,7 @@ export const INTERIOR = {
  * @typedef {{
  *   id: number, cls: string, name: string, hp: number, maxHp: number, tile: number,
  *   x: number, y: number, path: number[], home: number, busy: string,
- *   xp: {pilot: number, engines: number, shields: number},
+ *   xp: {pilot: number, engines: number, shields: number}, team: 'player' | 'enemy',
  * }} CrewMember
  * @typedef {{tiles: Tile[], byKey: Map<string, number>, roomTiles: Map<number, number[]>,
  *   o2: Map<number, number>, fires: Map<number, number>, breaches: Map<number, number>,
@@ -165,15 +171,19 @@ export function orderMove(it, c, room) {
   return true;
 }
 
-/** Put crew aboard. @param {Interior} it @param {string} cls @param {number} room @param {string} name */
-export function addCrew(it, cls, room, name) {
+/**
+ * Put crew aboard.
+ * @param {Interior} it @param {string} cls @param {number} room @param {string} name
+ * @param {'player' | 'enemy'} [team]
+ */
+export function addCrew(it, cls, room, name, team = 'player') {
   const tile = freeTile(it, room, null) ?? it.tiles.find((t) => !it.crew.some((c) => destTile(c) === t.i))?.i;
   if (tile === undefined) return null;
   const p = tileCenter(it, tile);
   /** @type {CrewMember} */
   const c = {
     id: it.nextCrewId++, cls, name, hp: INTERIOR.crewHp, maxHp: INTERIOR.crewHp,
-    tile, x: p.x, y: p.y, path: [], home: room, busy: '', xp: { pilot: 0, engines: 0, shields: 0 },
+    tile, x: p.x, y: p.y, path: [], home: room, busy: '', xp: { pilot: 0, engines: 0, shields: 0 }, team,
   };
   it.crew.push(c);
   return c;
@@ -191,9 +201,22 @@ export function skillLevel(c, skill) {
   return Math.min(2, Math.floor(c.xp[skill] / need));
 }
 
-/** Crew standing still in a room. @param {Interior} it @param {number} room */
-export function crewIn(it, room) {
-  return it.crew.filter((c) => !c.path.length && crewRoom(it, c) === room);
+/** Crew standing still in a room, optionally of one team. @param {Interior} it @param {number} room @param {'player' | 'enemy'} [team] */
+export function crewIn(it, room, team) {
+  return it.crew.filter((c) => !c.path.length && crewRoom(it, c) === room && (!team || c.team === team));
+}
+
+/** Move a crew member to another ship (teleporting). @param {Interior} from @param {Interior} to @param {CrewMember} c @param {number} room */
+export function transferCrew(from, to, c, room) {
+  const tiles = to.roomTiles.get(room) ?? [];
+  const taken = new Set(to.crew.map(destTile));
+  const tile = tiles.find((t) => !taken.has(t)) ?? tiles[0];
+  if (tile === undefined) return false;
+  from.crew = from.crew.filter((m) => m !== c);
+  const p = tileCenter(to, tile);
+  c.tile = tile; c.x = p.x; c.y = p.y; c.path = [];
+  to.crew.push(c);
+  return true;
 }
 
 /** @param {Interior} it @param {number} room */
@@ -236,7 +259,8 @@ export function hurtRoom(it, room, amount) {
  * Advance one ship's interior.
  * @param {Ship} ship @param {number} dt @param {() => number} rng
  * @param {{o2Power: number, medbayPower: number, medbayRoom: number,
- *   damageSystem: (room: number) => void, repairSystem: (room: number, amount: number) => boolean}} hooks
+ *   damageSystem: (room: number) => void, repairSystem: (room: number, amount: number) => boolean,
+ *   sabotage: (room: number, amount: number) => boolean, owner: 'player' | 'enemy'}} hooks
  */
 export function stepInterior(ship, dt, rng, hooks) {
   const it = ship.interior;
@@ -322,16 +346,45 @@ export function stepInterior(ship, dt, rng, hooks) {
     } else it.fireT.set(room, ft);
   }
 
+  // ---- hand to hand fighting
+  /** @type {Map<number, CrewMember[]>} */
+  const byRoom = new Map();
+  for (const c of it.crew) {
+    if (c.path.length) continue;
+    const r = crewRoom(it, c);
+    byRoom.set(r, [...(byRoom.get(r) ?? []), c]);
+  }
+  const fighting = new Set();
+  for (const crew of byRoom.values()) {
+    for (const c of crew) {
+      const foes = crew.filter((o) => o.team !== c.team && o.hp > 0);
+      if (!foes.length) continue;
+      const foe = foes[Math.floor(rng() * foes.length)];
+      const race = RACE_COMBAT[/** @type {keyof typeof RACE_COMBAT} */ (c.cls)] ?? 1;
+      foe.hp -= INTERIOR.fightDps * race * dt;
+      fighting.add(c);
+    }
+  }
+
   // ---- crew work, hazards, healing
   for (const c of it.crew) {
     c.busy = '';
     const room = crewRoom(it, c);
     if (it.fires.has(c.tile)) c.hp -= INTERIOR.fireCrewDps * dt;
     if ((it.o2.get(room) ?? 100) < INTERIOR.suffocateBelow) c.hp -= INTERIOR.suffocateDps * dt;
-    if (room === hooks.medbayRoom && hooks.medbayPower > 0) {
+    if (c.team === hooks.owner && room === hooks.medbayRoom && hooks.medbayPower > 0) {
       c.hp = Math.min(c.maxHp, c.hp + INTERIOR.medbayHealPerPower * hooks.medbayPower * dt);
     }
     if (c.path.length) continue;
+    if (fighting.has(c)) {
+      c.busy = 'fight';
+      continue;
+    }
+    if (c.team !== hooks.owner) {
+      // Boarders wreck whatever system is in their room.
+      if (hooks.sabotage(room, dt / INTERIOR.sabotageSec)) c.busy = 'sabotage';
+      continue;
+    }
     const tiles = it.roomTiles.get(room) ?? [];
     const fire = tiles.find((t) => it.fires.has(t));
     if (fire !== undefined) {

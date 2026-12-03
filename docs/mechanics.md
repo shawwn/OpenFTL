@@ -38,3 +38,13 @@ Runs (estimates unless noted):
 * The pursuing fleet moves only when the player jumps, starts a few jumps in, and beacons it reaches become
   fights against a strong warship that pay 1 fuel. Its speed per jump and the choice of warship (the toughest
   ordinary enemies in the data, two sectors stronger) are estimates.
+
+Boarding:
+
+* game: a system wrecked by sabotage (or fire) costs the ship 1 hull point.
+* game: teleporters ignore shields.
+* game: Mantis deal double hand to hand damage and Engi half; each combat skill rank adds 10% (combat skill
+  experience is not modeled yet).
+* Estimates: base hand to hand damage (8 per second), sabotage speed (9 crew-seconds per bar), teleporter
+  recharge (20 / 15 / 10 s by level), and crew health (100 for every species).
+* Boarders currently walk through closed doors; in the game they must break them down.

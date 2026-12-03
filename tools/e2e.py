@@ -48,7 +48,7 @@ try:
             }""")
             page.mouse.click(pt2["x"], pt2["y"])
             moving = page.evaluate("() => window.openftl.world.ships[0].interior.crew[0].path.length")
-            print(name, "crew path length", moving)
+            print(name, "crew path length", moving, "teleporter button:", page.is_visible("#tele"))
             page.wait_for_timeout(6500)
             page.screenshot(path=f"{root}/shots/{name}-fight.png")
             st = page.evaluate("""() => { const [p,e] = window.openftl.world.ships;

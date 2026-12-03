@@ -1,8 +1,8 @@
 // @ts-check
 // Enemy captain. Uses the same commands a player would.
 
-import { RULES, autoPower, aim, systemInRoom } from './combat.js';
-import { orderMove, crewRoom, roomHasTrouble, findPath } from './interior.js';
+import { RULES, autoPower, aim, systemInRoom, other, teleportReady, teleportSend, teleportRecall } from './combat.js';
+import { orderMove, crewRoom, roomHasTrouble, findPath, crewIn } from './interior.js';
 
 /** @typedef {import('./combat.js').World} World */
 /** @typedef {import('./combat.js').Ship} Ship */
@@ -15,7 +15,10 @@ export function enemyAI(world, ship, dt) {
   ship.autofire = true;
   autoPower(ship);
   crewAI(ship);
-  const foe = world.ships[0] === ship ? world.ships[1] : world.ships[0];
+  const foe = other(world, ship);
+  if (!foe) return;
+  boarderAI(foe, ship.side);
+  boardingAI(world, ship, foe);
   if (foe.dead) return;
   const rooms = foe.layout.rooms;
   if (!rooms.length) return;
@@ -32,18 +35,21 @@ export function enemyAI(world, ship, dt) {
  */
 export function crewAI(ship) {
   const it = ship.interior;
+  const mine = it.crew.filter((c) => c.team === ship.side);
   const helm = ship.systems.get('pilot')?.room ?? -1;
   /** @type {{room: number, score: number}[]} */
   const jobs = [];
   for (const [room] of it.o2) {
     const sys = systemInRoom(ship, room);
     let score = 0;
+    const intruders = it.crew.filter((c) => c.team !== ship.side && crewRoom(it, c) === room).length;
+    if (intruders) score += 4 + intruders;
     if (roomHasTrouble(it, room)) score += 3;
     if (sys && sys.damage > 0) score += sys.name === 'shields' || sys.name === 'oxygen' ? 2 : 1;
     if (score) jobs.push({ room, score });
   }
   jobs.sort((a, b) => b.score - a.score);
-  const going = (/** @type {number} */ room) => it.crew.filter((c) => {
+  const going = (/** @type {number} */ room) => mine.filter((c) => {
     const dest = c.path.length ? c.path[c.path.length - 1] : c.tile;
     return it.tiles[dest].room === room;
   }).length;
@@ -52,9 +58,10 @@ export function crewAI(ship) {
     // Nearest crew member who is not the only one at the helm.
     const helmCount = going(helm);
     let best = null, bestLen = Infinity;
-    for (const c of it.crew) {
+    for (const c of mine) {
       const here = crewRoom(it, c);
       if (c.path.length || roomHasTrouble(it, here)) continue;
+      if (crewIn(it, here).some((o) => o.team !== c.team)) continue;
       if (here === helm && helmCount <= 1) continue;
       if (here === job.room) continue;
       const tiles = it.roomTiles.get(job.room) ?? [];
@@ -64,10 +71,57 @@ export function crewAI(ship) {
     if (best) orderMove(it, best, job.room);
   }
   if (!jobs.length) {
-    for (const c of it.crew) {
+    for (const c of mine) {
       if (!c.path.length && crewRoom(it, c) !== c.home) orderMove(it, c, c.home);
     }
   }
+}
+
+/**
+ * Crew of `team` aboard a foreign ship: go wreck systems, preferring rooms
+ * with fewer defenders.
+ * @param {Ship} ship the ship they are aboard @param {'player' | 'enemy'} team
+ */
+export function boarderAI(ship, team) {
+  const it = ship.interior;
+  for (const c of it.crew) {
+    if (c.team !== team || c.path.length) continue;
+    const here = crewRoom(it, c);
+    const sys = systemInRoom(ship, here);
+    const busyHere = (sys && sys.damage < sys.level) || crewIn(it, here).some((o) => o.team !== team);
+    if (busyHere) continue;
+    const targets = [...ship.systems.values()].filter((s) => s.room >= 0 && s.damage < s.level)
+      .sort((a, b) => crewIn(it, a.room, ship.side).length - crewIn(it, b.room, ship.side).length);
+    for (const t of targets) if (orderMove(it, c, t.room)) break;
+  }
+}
+
+/**
+ * Send boarders across when the teleporter is ready; pull wounded ones back.
+ * @param {World} world @param {Ship} ship @param {Ship} foe
+ */
+function boardingAI(world, ship, foe) {
+  const t = ship.systems.get('teleporter');
+  if (!t || t.room < 0 || foe.dead) return;
+  const it = ship.interior;
+  const home = it.crew.filter((c) => c.team === ship.side);
+  const away = foe.interior.crew.filter((c) => c.team === ship.side);
+  if (teleportReady(ship) && away.length && away.every((c) => c.hp < c.maxHp * 0.35)) {
+    teleportRecall(world, ship);
+    return;
+  }
+  if (away.length || home.length < 3) return;
+  const pilotRoom = ship.systems.get('pilot')?.room;
+  const ready = crewIn(it, t.room, ship.side);
+  if (teleportReady(ship) && ready.length >= 2) {
+    const sys = [...foe.systems.values()].filter((s) => s.room >= 0);
+    const pick = sys[Math.floor(world.rng() * sys.length)];
+    if (pick) teleportSend(world, ship, pick.room);
+    return;
+  }
+  // Gather two crew (never the pilot) at the teleporter.
+  const spare = home.filter((c) => crewRoom(it, c) !== pilotRoom && crewRoom(it, c) !== t.room && !c.path.length);
+  for (const c of spare.slice(0, Math.max(0, 2 - ready.length))) orderMove(it, c, t.room);
 }
 
 /** Prefer shields, then weapons, then any system, then anything. @param {World} world @param {Ship} foe */
