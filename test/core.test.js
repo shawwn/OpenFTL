@@ -496,3 +496,27 @@ test('weapon sound names and the sound file map are read', async () => {
   const s = await Sounds.load(d);
   assert.equal(s.paths.get('testzap'), 'audio/waves/test_zap.wav');
 });
+
+import { weaponStats, fullCharge, weaponReady } from '../src/combat.js';
+
+test('chain weapons speed up, charge weapons store volleys, flak scatters', async () => {
+  const { d, p, e, world } = await setup(61);
+  const mk = (name) => ({ bp: d.weapons.get(name), powered: true, charge: 0, target: null, fireT: 0 });
+  const chain = mk('TEST_CHAIN');
+  assert.equal(weaponStats(chain).cooldown, 10);
+  chain.boosts = 2;
+  assert.equal(weaponStats(chain).cooldown, 6);
+  chain.boosts = 9;
+  assert.equal(weaponStats(chain).cooldown, 4, 'capped at the boost count');
+  const charger = mk('TEST_CHARGER');
+  assert.equal(fullCharge(charger), 9);
+  // Flak: three scattered shots, some may miss the room
+  p.weapons = [mk('TEST_FLAK')];
+  p.weapons[0].charge = fullCharge(p.weapons[0]);
+  p.weapons[0].target = e.layout.rooms[3].id;
+  assert.ok(weaponReady(p.weapons[0], p));
+  step(world, 1 / 60);
+  const flak = world.projectiles.filter((x) => x.weapon.name === 'TEST_FLAK');
+  assert.equal(flak.length, 3);
+  assert.ok(flak.every((x) => x.offset && Math.hypot(x.offset.x, x.offset.y) <= 40));
+});

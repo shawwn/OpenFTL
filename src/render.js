@@ -3,7 +3,7 @@
 // everything else (space backdrop, effects, overlays) is drawn here.
 
 import { TILE } from './data.js';
-import { RULES, systemInRoom, maxShieldLayers, capacity } from './combat.js';
+import { RULES, systemInRoom, maxShieldLayers, capacity, fullCharge } from './combat.js';
 import { doorOpen, isAirlock, tileCenter } from './interior.js';
 import { internalRoom } from './drones.js';
 
@@ -428,7 +428,7 @@ function drawShip(ctx, ship, t, ui) {
     if (!mt || !wa?.img || !wa.anim || !wa.sheet) return;
     let frame = 0;
     if (w.fireT > 0) frame = wa.anim.fireFrame + Math.floor((1 - w.fireT / 0.35) * Math.max(1, wa.anim.length - wa.anim.fireFrame));
-    else if (w.powered) frame = Math.floor((w.charge / w.bp.cooldown) * wa.anim.chargedFrame);
+    else if (w.powered) frame = Math.floor((w.charge / fullCharge(w)) * wa.anim.chargedFrame);
     const f = frameRect(wa.anim, wa.sheet, frame);
     ctx.save();
     ctx.translate(mt.x, mt.y);

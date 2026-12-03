@@ -74,6 +74,24 @@ BLUEPRINTS = """
   <type>shields</type><maxPower>8</maxPower>
   <upgradeCost><level>20</level><level>30</level><level>40</level><level>50</level></upgradeCost>
 </systemBlueprint>
+<weaponBlueprint name="TEST_CHAIN">
+  <type>LASER</type><title>Test Spinner</title><short>Spinner</short>
+  <damage>1</damage><shots>1</shots><sp>0</sp><cooldown>10</cooldown><power>2</power><cost>60</cost><rarity>2</rarity>
+  <boost><type>cooldown</type><amount>2</amount><count>3</count></boost>
+  <image>test_bolt</image><weaponArt>test_gun</weaponArt>
+</weaponBlueprint>
+<weaponBlueprint name="TEST_CHARGER">
+  <type>LASER</type><title>Test Capacitor</title><short>Capacitor</short>
+  <damage>1</damage><shots>1</shots><sp>0</sp><cooldown>3</cooldown><power>2</power><cost>60</cost><rarity>2</rarity>
+  <chargeLevels>3</chargeLevels>
+  <image>test_bolt</image><weaponArt>test_gun</weaponArt>
+</weaponBlueprint>
+<weaponBlueprint name="TEST_FLAK">
+  <type>BURST</type><title>Test Scattergun</title><short>Scatter</short>
+  <damage>1</damage><shots>3</shots><sp>0</sp><cooldown>10</cooldown><power>2</power><cost>60</cost><rarity>2</rarity>
+  <radius>40</radius>
+  <image>test_bolt</image><weaponArt>test_gun</weaponArt>
+</weaponBlueprint>
 <blueprintList name="TEST_ENEMY_WEAPONS">
   <name>TEST_LASER</name><name>TEST_ION</name><name>TEST_MISSILE</name>
 </blueprintList>

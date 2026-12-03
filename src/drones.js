@@ -95,7 +95,7 @@ export function stepDrones(world, ship, dt, h) {
         name: d.bp.name, type: type === 'BEAM' ? 'BEAM' : 'LASER', title: d.bp.title, short: d.bp.short, damage: 1, shots: 1, sp: 0,
         missiles: 0, ion: 0, sysDamage: 0, persDamage: 0, cooldown: cd, power: 0, fireChance: 0, breachChance: 0,
         image: '', weaponArt: '', length: 0, cost: 0, rarity: 0,
-        sounds: { launch: [], hitShip: [], hitShield: [], miss: [] },
+        sounds: { launch: [], hitShip: [], hitShield: [], miss: [] }, radius: 0, chargeLevels: 0, boost: null,
       };
       h.launch(ship, weapon, room, d);
     } else if (type === 'DEFENSE') {

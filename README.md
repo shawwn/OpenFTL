@@ -34,6 +34,7 @@ This is the first playable slice: one ship against one enemy.
 * Reads both archive formats (PKG `ftl.dat`, and legacy `data.dat` with `resource.dat`)
 * Ship blueprints, layouts, hull art, room interiors, weapon art and projectile animations from your data
 * Reactor power, shields, engines and evasion, weapon charging, missiles, ion, beams, system damage and repair
+* Weapon behaviors from the blueprints: chain weapons that speed up (or hit harder) with each volley, charge weapons that store several volleys, and flak style weapons whose shots scatter around the target room
 * Crew that walk between rooms, man stations, repair, fight fires, patch breaches and heal in the medbay, and gain piloting, engines and shields skill ranks
 * Oxygen per room, doors and airlocks, fire that spreads and burns systems, hull breaches
 * Enemy AI (power, targeting, and crew damage control), victory by destroying the ship or its crew, defeat, and chaining fights

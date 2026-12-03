@@ -76,7 +76,7 @@ try:
                 page.wait_for_timeout(800)
                 if step == 2:
                     page.screenshot(path=f"{root}/shots/run-fight.png")
-                page.evaluate("() => { const w = window.openftl.world; if (w) { w.ships[1].hull = 0; w.ships[1].dead = true; w.ships[1].lostBy = 'hull'; w.ships[1].deadT = 5; } }")
+                page.evaluate("() => { const w = window.openftl.world; if (!w) return; const e = w.ships[1]; if (e) { e.hull = 0; e.dead = true; e.lostBy = 'hull'; e.deadT = 5; } else { for (const c of w.ships[0].interior.crew) if (c.team === 'enemy') c.hp = 0; } }")
                 page.wait_for_timeout(400)
                 log.append("fight")
                 continue

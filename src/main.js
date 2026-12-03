@@ -4,7 +4,7 @@ import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
-  gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower,
+  gatherCrew, setHazard, cloak, cloakReady, sensorLevel, setDronePower, fullCharge, weaponStats,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -461,7 +461,7 @@ function updatePanel() {
   $('hazard').hidden = !hzName;
   const foe = world.ships[1];
   const sens = sensorLevel(world, player);
-  $('hud-enemy').innerHTML = foe ? hudHtml(foe) + (sens >= 3 ? `<div>Weapons ${foe.weapons.map((w) => `${Math.floor((w.charge / w.bp.cooldown) * 100)}%`).join(' ')}</div>` : '') : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
+  $('hud-enemy').innerHTML = foe ? hudHtml(foe) + (sens >= 3 ? `<div>Weapons ${foe.weapons.map((w) => `${Math.floor((w.charge / fullCharge(w)) * 100)}%`).join(' ')}</div>` : '') : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
   $('reactor').innerHTML = `<b>${freePower(player)}</b>free<br>${usedPower(player)}/${player.reactor}`;
   for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('systems').querySelectorAll('.sys'))) {
     const s = player.systems.get(div.dataset.sys ?? '');
@@ -487,10 +487,12 @@ function updatePanel() {
     c.classList.toggle('sel', selected === i);
     c.classList.toggle('ready', weaponReady(w, player));
     const bits = [`${w.bp.power}P`];
+    if (w.bp.boost && (w.boosts ?? 0) > 0) bits.push(`chain x${w.boosts}`);
+    if (w.bp.chargeLevels > 1) bits.push(`${Math.min(w.bp.chargeLevels, Math.floor(w.charge / weaponStats(w).cooldown))}/${w.bp.chargeLevels} charges`);
     if (w.bp.missiles) bits.push(`${w.bp.missiles} missile`);
     if (w.target !== null) bits.push('aimed');
     /** @type {HTMLElement} */ (c.querySelector('.m')).textContent = bits.join(' · ');
-    /** @type {HTMLElement} */ (c.querySelector('.chg > i')).style.width = `${(w.charge / w.bp.cooldown) * 100}%`;
+    /** @type {HTMLElement} */ (c.querySelector('.chg > i')).style.width = `${(w.charge / fullCharge(w)) * 100}%`;
   });
   for (const div of /** @type {NodeListOf<HTMLElement>} */ ($('weapons').querySelectorAll('.drone'))) {
     const d = player.drones[Number(div.dataset.drone)];

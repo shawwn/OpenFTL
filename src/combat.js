@@ -3,6 +3,8 @@
 // Rule numbers live in RULES so they are easy to tune. They are
 // approximations chosen for this engine, not values read from the game.
 
+import { TILE } from './data.js';
+
 /** @typedef {import('./data.js').GameData} GameData */
 /** @typedef {import('./data.js').ShipBP} ShipBP */
 /** @typedef {import('./data.js').WeaponBP} WeaponBP */
@@ -54,7 +56,7 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
 
 /**
  * @typedef {{name: string, level: number, power: number, damage: number, ion: number, ionT: number, repairT: number, room: number, img: string}} Sys
- * @typedef {{bp: WeaponBP, powered: boolean, charge: number, target: number | null, fireT: number}} Weapon
+ * @typedef {{bp: WeaponBP, powered: boolean, charge: number, target: number | null, fireT: number, boosts?: number, level?: number}} Weapon
  * @typedef {{
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
@@ -63,7 +65,8 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   cloakT: number, cloakCd: number, drones: import('./drones.js').Drone[], droneParts: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
- * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
+ * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number,
+ *   aim: {x: number, y: number}, damage?: number, offset?: {x: number, y: number}}} Projectile
  * @typedef {{type: string, ship: Ship, room?: number, amount?: number, weapon?: WeaponBP, t: number, aim?: {x: number, y: number}}} FxEvent
  * @typedef {{type: string, next: number, warned: boolean, count: number}} Hazard
  * @typedef {{ships: Ship[], projectiles: Projectile[], events: FxEvent[], time: number, rng: () => number, hazard: Hazard | null}} World
@@ -390,7 +393,7 @@ function stepHazard(world, dt) {
 const ASTEROID = {
   name: 'ASTEROID', type: 'ASTEROID', title: 'Asteroid', short: 'Asteroid', damage: 1, shots: 1, sp: 0, missiles: 0,
   ion: 0, sysDamage: 0, persDamage: 0, cooldown: 1, power: 0, fireChance: 0, breachChance: 0, image: '', weaponArt: '',
-  length: 0, cost: 0, rarity: 0, sounds: { launch: [], hitShip: [], hitShield: [], miss: [] },
+  length: 0, cost: 0, rarity: 0, sounds: { launch: [], hitShip: [], hitShield: [], miss: [] }, radius: 0, chargeLevels: 0, boost: null,
 };
 
 /** @param {World} world @param {Ship} ship @returns {Ship | undefined} */
@@ -476,9 +479,31 @@ export function gatherCrew(world) {
   }
 }
 
+/**
+ * Current cooldown, damage and shots, including chain boosts. Blueprint
+ * boosts add their amount for each consecutive volley, up to their count.
+ * @param {Weapon} w
+ */
+export function weaponStats(w) {
+  const b = w.bp.boost;
+  const k = Math.min(w.boosts ?? 0, b?.count ?? 0);
+  let cooldown = w.bp.cooldown, damage = w.bp.damage, shots = w.bp.shots;
+  if (b && k) {
+    if (b.type === 'cooldown') cooldown = Math.max(0.5, cooldown - b.amount * k);
+    else if (b.type === 'damage') damage += b.amount * k;
+    else if (b.type === 'shots' || b.type === 'shoots') shots += b.amount * k;
+  }
+  return { cooldown, damage, shots };
+}
+
+/** Full charge time: charge weapons hold several levels of one cooldown each. @param {Weapon} w */
+export function fullCharge(w) {
+  return weaponStats(w).cooldown * Math.max(1, w.bp.chargeLevels || 1);
+}
+
 /** @param {Weapon} w @param {Ship} ship */
 export function weaponReady(w, ship) {
-  return w.powered && w.charge >= w.bp.cooldown && ship.missiles >= w.bp.missiles;
+  return w.powered && w.charge >= fullCharge(w) && ship.missiles >= w.bp.missiles;
 }
 
 /** @param {World} world @param {Ship} ship @param {number} i */
@@ -487,15 +512,26 @@ function fire(world, ship, i) {
   const target = other(world, ship);
   if (w.target === null || !target || target.dead) return;
   ship.missiles -= w.bp.missiles;
+  const st = weaponStats(w);
   const isBeam = w.bp.type === 'BEAM';
-  const shots = isBeam ? 1 : w.bp.shots;
+  // Charge weapons fire one volley per stored charge level.
+  const volleys = Math.max(1, w.bp.chargeLevels || 1);
+  const shots = isBeam ? 1 : st.shots * volleys;
   for (let k = 0; k < shots; k++) {
-    world.projectiles.push({
+    /** @type {Projectile} */
+    const p = {
       from: ship, to: target, weapon: w.bp, weaponIndex: i, room: w.target,
-      t: 0, delay: k * RULES.shotSpacingSec,
+      t: 0, delay: k * RULES.shotSpacingSec, damage: st.damage,
       aim: { x: 0.25 + world.rng() * 0.5, y: 0.25 + world.rng() * 0.5 },
-    });
+    };
+    if (w.bp.radius > 0) {
+      // game: radius weapons (flak) land anywhere in a circle around the target room.
+      const a = world.rng() * Math.PI * 2, r = Math.sqrt(world.rng()) * w.bp.radius;
+      p.offset = { x: Math.cos(a) * r, y: Math.sin(a) * r };
+    }
+    world.projectiles.push(p);
   }
+  if (w.bp.boost) w.boosts = Math.min((w.boosts ?? 0) + 1, w.bp.boost.count);
   w.charge = 0;
   w.fireT = 0.35;
   world.events.push({ type: 'fire', ship, weapon: w.bp, t: world.time });
@@ -510,6 +546,18 @@ function fire(world, ship, i) {
 function resolve(world, p) {
   const ship = p.to;
   const w = p.weapon;
+  if (p.offset) {
+    const r = ship.layout.rooms.find((rm) => rm.id === p.room);
+    if (r) {
+      const x = (r.x + r.w / 2) * TILE + p.offset.x, y = (r.y + r.h / 2) * TILE + p.offset.y;
+      const hitRoom = ship.layout.rooms.find((rm) => x >= rm.x * TILE && x < (rm.x + rm.w) * TILE && y >= rm.y * TILE && y < (rm.y + rm.h) * TILE);
+      if (!hitRoom) {
+        world.events.push({ type: 'miss', ship, room: p.room, weapon: w, t: world.time, aim: p.aim });
+        return;
+      }
+      p.room = hitRoom.id;
+    }
+  }
   const ev = { ship, room: p.room, weapon: w, t: world.time, aim: p.aim };
   if (ship.dead) return;
   // Beams cannot be dodged.
@@ -520,9 +568,9 @@ function resolve(world, p) {
     return;
   }
   const layers = Math.max(0, ship.shieldLayers - w.sp);
-  let damage = w.damage;
+  let damage = p.damage ?? w.damage;
   if (w.type === 'BEAM') {
-    damage = Math.max(0, w.damage - layers);
+    damage = Math.max(0, (p.damage ?? w.damage) - layers);
     if (damage <= 0) {
       world.events.push({ ...ev, type: 'shield' });
       return;
@@ -702,8 +750,11 @@ export function step(world, dt, ai) {
     const foeCloaked = (other(world, ship)?.cloakT ?? 0) > 0;
     ship.weapons.forEach((w, i) => {
       w.fireT = Math.max(0, w.fireT - dt);
-      if (w.powered && foeCloaked) { /* hold charge */ } else if (w.powered) w.charge = Math.min(w.bp.cooldown, w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
-      else w.charge = Math.max(0, w.charge - dt * RULES.depowerDrain);
+      if (w.powered && foeCloaked) { /* hold charge */ } else if (w.powered) w.charge = Math.min(fullCharge(w), w.charge + dt * (manned(ship, 'weapons') ? 1 + RULES.mannedChargeBonus : 1));
+      else {
+        w.charge = Math.max(0, w.charge - dt * RULES.depowerDrain);
+        w.boosts = 0; // a chain weapon loses its build-up when unpowered
+      }
       if (weaponReady(w, ship) && w.target !== null) fire(world, ship, i);
     });
   }

@@ -74,3 +74,12 @@ Drones:
 * Estimates: attack drone cooldown when the blueprint has none (3 s), defense drone reaction time (1.2 s) and
   which shots it can stop (missiles, bombs and asteroids; lasers too for 2+ power defense drones), repair drone
   speed, hull repair drone speed and total, and how many drone parts enemies carry.
+
+Weapon behaviors (all read from the blueprints):
+
+* A weapon's boost entry adds its amount to cooldown reduction, damage or shots for each consecutive volley,
+  up to its count, and the build-up is lost when the weapon is unpowered.
+* Charge weapons hold one charge per cooldown, up to their charge levels, and fire every stored charge at once
+  when full. (Firing a charge weapon before it is full is not supported yet.)
+* game: radius weapons (flak) land anywhere inside a circle around the target room and can miss it entirely.
+  The fake flak pieces the game also fires are not modeled.

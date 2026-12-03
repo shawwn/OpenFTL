@@ -15,6 +15,7 @@ import { parseXml, findAll, child, kids, childText, childNum, num } from './xml.
  *   fireChance: number, breachChance: number,
  *   image: string, weaponArt: string, length: number, cost: number, rarity: number,
  *   sounds: {launch: string[], hitShip: string[], hitShield: string[], miss: string[]},
+ *   radius: number, chargeLevels: number, boost: {type: string, amount: number, count: number} | null,
  * }} WeaponBP
  *
  * @typedef {{name: string, maxPower: number, upgradeCost: number[]}} SystemBP
@@ -175,6 +176,13 @@ export class GameData {
         length: childNum(n, 'length', 0),
         cost: childNum(n, 'cost', 0),
         rarity: childNum(n, 'rarity', 0),
+        radius: childNum(n, 'radius', 0),
+        chargeLevels: childNum(n, 'chargeLevels', 0),
+        boost: child(n, 'boost') && child(child(n, 'boost'), 'type') ? {
+          type: (childText(child(n, 'boost'), 'type') ?? '').toLowerCase(),
+          amount: childNum(child(n, 'boost'), 'amount', 0),
+          count: childNum(child(n, 'boost'), 'count', 0),
+        } : null,
         sounds: {
           launch: kids(child(n, 'launchSounds'), 'sound').map((x) => x.text.trim()),
           hitShip: kids(child(n, 'hitShipSounds'), 'sound').map((x) => x.text.trim()),
