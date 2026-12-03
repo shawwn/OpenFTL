@@ -4,7 +4,7 @@
 import {
   newRun, canJump, jump, nextSector, applyEffects, meetsReq, upgradeCost, upgradeSystem,
   reactorCost, upgradeReactor, storeStock, buySupply, buyWeapon, sellCargo, unequipWeapon, addWeapon,
-  PRICES, SECTORS, FLEET, overtaken, fleetShip,
+  PRICES, SECTORS, FLEET, overtaken, fleetShip, bossPhases,
 } from './campaign.js';
 import { readEvent, rollReward } from './events.js';
 import { child } from './xml.js';
@@ -42,7 +42,11 @@ export function startCampaign(h, resume = null) {
   $('run-ship').onclick = () => shipScreen();
   $('run-store').onclick = () => run && storeScreen(run.beacons[run.at]);
   $('run-next').onclick = () => {
-    if (!run) return;
+    if (!run || busy) return;
+    if (run.sectorIndex + 1 >= SECTORS) {
+      finalBattle().catch(fail);
+      return;
+    }
     if (!nextSector(run)) return finish();
     drawMap();
     const b = run.beacons[run.at];
@@ -92,7 +96,7 @@ function drawMap() {
   if (!busy) saveRun(r);
   $('run-store').hidden = !here.store;
   $('run-next').hidden = !here.exit;
-  $('run-next').textContent = r.sectorIndex + 1 >= SECTORS ? 'Finish the journey' : 'Jump to the next sector';
+  $('run-next').textContent = r.sectorIndex + 1 >= SECTORS ? 'Engage the flagship' : 'Jump to the next sector';
   const svg = $('run-map');
   // Sectors flow left to right in landscape and top to bottom in portrait.
   const box = svg.getBoundingClientRect();
@@ -423,6 +427,42 @@ function summary(title, text) {
   modal(title, `<p>${esc(text)}</p><ul class="effects">` +
     `<li>Reached sector ${run.sectorIndex + 1} of ${SECTORS}</li><li>${st.jumps} jumps, ${st.ships} ships defeated</li>` +
     `<li>${st.scrap} scrap collected</li><li>Crew lost: ${st.crewLost}. Still aboard: ${crew}</li></ul>`, [['Back to menu', leave]]);
+}
+
+/** The last fight, in phases. Hull damage carries over; systems are patched between phases. */
+async function finalBattle() {
+  if (!run || !host) return;
+  const r = run, h = host;
+  const phases = bossPhases(r);
+  busy = true;
+  for (let i = 0; i < phases.length; i++) {
+    const intro = i === 0
+      ? 'The enemy flagship looms ahead, bristling with weapons. This is what the whole journey was for.'
+      : `The flagship breaks off, patches itself up and comes back for round ${i + 1}. Your crew scramble to repair what they can.`;
+    await ask(intro, i ? [`Phase ${i + 1} of ${phases.length}`] : [], ['Battle stations!']);
+    closeModal();
+    const crewBefore = r.ship.interior.crew.length;
+    const result = await h.fight(phases[i], SECTORS + i, null);
+    r.stats.crewLost += Math.max(0, crewBefore - r.ship.interior.crew.filter((c) => c.team === 'player').length);
+    if (result === 'lost') {
+      r.over = 'lost';
+      busy = false;
+      summary('Game over', 'The flagship was too much. Your journey ends one fight short.');
+      return;
+    }
+    h.restore(r.ship);
+    if (result === 'fled') {
+      busy = false;
+      await ask('You pull back to regroup. The flagship waits.', [], ['Continue...']);
+      closeModal();
+      drawMap();
+      return;
+    }
+    r.stats.ships += 1;
+  }
+  busy = false;
+  r.over = 'won';
+  summary('Victory!', 'The flagship is destroyed. Against the odds, you made it.');
 }
 
 function finish() {

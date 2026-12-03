@@ -520,3 +520,9 @@ test('chain weapons speed up, charge weapons store volleys, flak scatters', asyn
   assert.equal(flak.length, 3);
   assert.ok(flak.every((x) => x.offset && Math.hypot(x.offset.x, x.offset.y) <= 40));
 });
+
+test('final battle phases come from boss ships or fall back to the toughest enemy', async () => {
+  const { run } = await runSetup();
+  const { bossPhases } = await import('../src/campaign.js');
+  assert.deepEqual(bossPhases(run), ['TEST_BOSS_IGNORED']);
+});

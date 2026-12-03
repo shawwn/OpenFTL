@@ -174,6 +174,19 @@ export function fleetShip(run) {
   return top[Math.floor(run.rng() * top.length)]?.name ?? '';
 }
 
+/**
+ * The final battle's phases: the data's boss ships when there are any (in name
+ * order), otherwise three rounds against the toughest ordinary enemy.
+ * @param {Run} run
+ */
+export function bossPhases(run) {
+  const bosses = [...run.data.ships.values()].filter((s) => /BOSS/i.test(s.name) && !/TUTORIAL/i.test(s.name))
+    .map((s) => s.name).sort();
+  if (bosses.length) return bosses.slice(0, 3);
+  const top = fleetShip(run);
+  return top ? [top, top, top] : [];
+}
+
 /** @param {Run} run */
 export function nextSector(run) {
   run.sectorIndex += 1;
