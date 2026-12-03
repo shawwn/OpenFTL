@@ -11,7 +11,8 @@ OpenFTL contains **no game content**. It plays using the data file from your own
    * Older versions: `data.dat` and `resource.dat`
 2. On iPhone, copy the file(s) into iCloud Drive or the Files app.
 3. Open the page, tap **Choose your data file**, and pick the file(s). The page remembers them in this browser for next time, where storage allows.
-4. Pick your ship, then **Start a run** (the full journey) or **Quick battle** (one fight against the opponent you pick).
+4. Optional: in Safari, tap Share, then **Add to Home Screen**. OpenFTL then opens full screen like an app and works offline (your data file stays saved in the browser). Updates download in the background and apply the next time you open it.
+5. Pick your ship, then **Start a run** (the full journey) or **Quick battle** (one fight against the opponent you pick).
 
 ### Controls
 

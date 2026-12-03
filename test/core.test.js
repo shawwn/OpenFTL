@@ -544,3 +544,12 @@ test('stores: hire crew, buy drones, repair all', async () => {
     assert.ok(buyDrone(run, b, extra.drones[0]));
   }
 });
+
+test('the offline cache lists every app file', async () => {
+  const { readdirSync } = await import('node:fs');
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const missing = readdirSync(new URL('../src/', import.meta.url)).filter((f) => f.endsWith('.js') && !sw.includes(`./src/${f}`));
+  assert.deepEqual(missing, []);
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  assert.equal(manifest.display, 'standalone');
+});

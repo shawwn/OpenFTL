@@ -907,6 +907,16 @@ function repairBetweenFights(ship) {
   for (const w of ship.weapons) { w.target = null; w.charge = 0; }
 }
 
+// Install for offline play and the home screen.
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* offline support is optional */ });
+}
+{
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || /** @type {any} */ (navigator).standalone;
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+  $('a2hs').hidden = !ios || !!standalone;
+}
+
 // Expose for automated tests and debugging.
 /** @type {any} */ (window).openftl = {
   get world() { return world; },

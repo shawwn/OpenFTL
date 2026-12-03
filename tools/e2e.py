@@ -21,6 +21,9 @@ try:
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.on("console", lambda m: m.type == "error" and errors.append(m.text))
             page.goto("http://localhost:8765/index.html")
+            if name == "portrait":
+                page.wait_for_timeout(800)
+                print("service worker:", page.evaluate("async () => !!(await navigator.serviceWorker.getRegistration())"))
             page.set_input_files("#file", [os.path.join(root, f) for f in files])
             page.wait_for_selector("#pick:not([hidden])", timeout=10000)
             page.screenshot(path=f"{root}/shots/{name}-setup.png")
