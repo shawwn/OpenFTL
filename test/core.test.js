@@ -391,3 +391,44 @@ test('boarder events read', async () => {
   const out = readEvent(ev, d, ev.resolve('TEST_BOARDERS', rng), rng, () => true);
   assert.deepEqual(out.boarders, { count: 2, cls: 'human' });
 });
+
+import { setHazard, hazardKind, freePower as fp } from '../src/combat.js';
+
+test('hazards: names, flares, asteroids, pulsars and ion storms', async () => {
+  assert.equal(hazardKind('sun'), 'sun');
+  assert.equal(hazardKind('ASTEROID'), 'asteroid');
+  {
+    const { p, e, world } = await setup(21);
+    setHazard(world, 'sun');
+    tick(world, 34.5);
+    assert.equal(world.hazard.count, 1, 'one flare in the first 28 to 34 seconds');
+    assert.ok(p.interior.fires.size + e.interior.fires.size > 0, 'flare lit fires');
+  }
+  {
+    const { p, world } = await setup(22);
+    setHazard(world, 'asteroid');
+    tick(world, 25);
+    assert.ok(world.hazard.count >= 2, 'asteroids keep coming');
+  }
+  {
+    const { p, world } = await setup(23);
+    setHazard(world, 'pulsar');
+    tick(world, 26.5);
+    assert.equal(world.hazard.count, 1);
+    assert.ok([...p.systems.values()].some((x) => x.ion > 0), 'pulsar ionized systems');
+  }
+  {
+    const { p, world } = await setup(24);
+    setHazard(world, 'storm');
+    assert.equal(p.reactorLoss, Math.floor(p.reactor / 2));
+    assert.ok(fp(p) >= 0);
+  }
+});
+
+test('environment tags in events are read', async () => {
+  const { d, ev, rng } = await runSetup();
+  const list = ev.lists.get('TEST_HOSTILE');
+  const sunny = list.children.filter((c) => c.tag === 'event')[1];
+  const out = readEvent(ev, d, sunny, rng, () => true);
+  assert.equal(out.environment, 'sun');
+});

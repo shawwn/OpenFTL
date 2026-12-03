@@ -48,3 +48,12 @@ Boarding:
 * Estimates: base hand to hand damage (8 per second), sabotage speed (9 crew-seconds per bar), teleporter
   recharge (20 / 15 / 10 s by level), and crew health (100 for every species).
 * Boarders currently walk through closed doors; in the game they must break them down.
+
+Hazards:
+
+* game: solar flares strike every 28 to 34 seconds with a 5 second warning, lighting fires on both ships with a
+  chance of hull and system damage. (How many rooms burn and how often they also take damage are estimates.)
+* game: asteroids are stopped by a shield layer like a 1 damage shot.
+* Pulsar bursts ionize systems by 1 + half their power, the formula on the game wiki's hazard page; how often
+  they come and how many systems they hit are estimates.
+* Estimates: asteroid frequency, and ion storms halving reactor output for the fight.

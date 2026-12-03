@@ -4,7 +4,7 @@ import { GameData } from './data.js';
 import {
   makeShip, makeWorld, step, aim, setSystemPower, setWeaponPower, capacity, freePower, usedPower,
   evasion, maxShieldLayers, weaponReady, SUBSYSTEMS, teamCrew, teleportReady, teleportSend, teleportRecall,
-  gatherCrew,
+  gatherCrew, setHazard,
 } from './combat.js';
 import { enemyAI, boarderAI } from './ai.js';
 import { render, loadShipArt, roomAt, toLocal, SYSTEM_SHORT, ensureCrewArt } from './render.js';
@@ -149,7 +149,7 @@ async function startRun(resume = false) {
   const d = data, ev = events;
   startCampaign({
     data: d, events: ev, ship: player, rng,
-    fight: async (blueprint, sector, offer, boarders) => {
+    fight: async (blueprint, sector, offer, boarders, environment) => {
       const bp = blueprint ? d.ships.get(blueprint) : undefined;
       const lay = bp ? await d.layout(bp.layout) : null;
       let enemy = null;
@@ -167,12 +167,14 @@ async function startRun(resume = false) {
       }
       showRun(false);
       beginWorld(player, enemy, rng);
+      if (environment && world) setHazard(world, environment);
       player.ftl = 0;
       surrender = offer;
       $('jump').hidden = false;
       return new Promise((resolve) => {
         fightDone = (r) => {
           if (world) {
+            for (const s of world.ships) s.reactorLoss = 0;
             gatherCrew(world);
             player.interior.crew = player.interior.crew.filter((c) => c.team === 'player');
           }
@@ -430,6 +432,10 @@ function updatePanel() {
   }
   const player = world.ships[0];
   $('hud-player').innerHTML = hudHtml(player);
+  const hz = world.hazard;
+  const hzName = hz ? { sun: 'Solar flares', asteroid: 'Asteroid field', pulsar: 'Pulsar', storm: 'Ion storm: reactor halved', nebula: 'Nebula' }[hz.type] ?? '' : '';
+  $('hazard').textContent = hzName;
+  $('hazard').hidden = !hzName;
   const foe = world.ships[1];
   $('hud-enemy').innerHTML = foe ? hudHtml(foe) : `<div class="name">Boarders</div><div>${teamCrew(world, 'enemy').length} aboard</div>`;
   $('reactor').innerHTML = `<b>${freePower(player)}</b>free<br>${usedPower(player)}/${player.reactor}`;
@@ -624,6 +630,7 @@ let acc = 0;
 let panelT = 0;
 let ended = false;
 let boarderT = 0;
+const seenEvents = new WeakSet();
 const DT = 1 / 60;
 
 function frame(/** @type {number} */ now) {
@@ -643,6 +650,13 @@ function frame(/** @type {number} */ now) {
         if (!world.ships[1]) boarderAI(world.ships[0], 'enemy');
       }
       acc -= DT;
+    }
+  }
+  for (const e of world.events) {
+    if (!seenEvents.has(e)) {
+      seenEvents.add(e);
+      if (e.type === 'flarewarn') flash('Solar flare incoming!');
+      if (e.type === 'pulsar') flash('Pulsar burst: systems ionized');
     }
   }
   if (flashT > 0) {

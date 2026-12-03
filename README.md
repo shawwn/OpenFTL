@@ -45,7 +45,9 @@ This is the first playable slice: one ship against one enemy.
 
 * Boarding: crew teleporter (send crew from the teleporter room to an enemy room, and recall them), hand to hand fighting, boarders sabotaging systems, enemies that board you, and boarding parties from events
 
-Not yet: environments (asteroids, nebulas, suns), drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
+* Hazards from events: solar flares, asteroid fields, pulsars and ion storms (nebulas are shown but have no effect yet, since sensors are not modeled)
+
+Not yet: drones, augments, sensors, cloaking and other advanced systems, weapons, repair and combat skills, sound and music.
 
 Tuning numbers are in `RULES` (`src/combat.js`) and `INTERIOR` (`src/interior.js`). They are approximations to tune, not values taken from the game.
 

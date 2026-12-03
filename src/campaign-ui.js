@@ -22,7 +22,7 @@ const esc = (/** @type {string} */ s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&a
  *   data: import('./data.js').GameData, events: import('./events.js').EventDB,
  *   ship: import('./combat.js').Ship, rng: () => number,
  *   fight: (blueprint: string, sector: number, surrender: {threshold: number, offer: () => Promise<boolean>} | null,
- *     boarders?: {count: number, cls: string} | null) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
+ *     boarders?: {count: number, cls: string} | null, environment?: string) => Promise<'hull' | 'crew' | 'lost' | 'fled' | 'surrender'>,
  *   restore: (ship: import('./combat.js').Ship) => void,
  *   quit: () => void,
  * }} Host
@@ -202,7 +202,7 @@ async function chain(start) {
   let node = r.events.resolve(start, r.rng);
   const st = {
     shipDef: /** @type {XNode | null} */ (null), blueprint: '', hostile: false, calm: false, store: false,
-    boarders: /** @type {{count: number, cls: string} | null} */ (null),
+    boarders: /** @type {{count: number, cls: string} | null} */ (null), environment: '',
   };
   let guard = 0;
   while (node && guard++ < 40) {
@@ -212,6 +212,7 @@ async function chain(start) {
     if (out.calm) { st.calm = true; st.hostile = false; }
     if (out.store || /STORE/i.test(node.attrs.name ?? '')) st.store = true;
     if (out.boarders) st.boarders = out.boarders;
+    if (out.environment) st.environment = out.environment;
     const effects = [...out.effects];
     if (out.rewardType) effects.push(...rollReward(out.rewardLevel, out.rewardType, r.sectorIndex, r.rng, r.data));
     const lines = applyEffects(r, effects);
@@ -242,7 +243,7 @@ async function playEvent(start) {
     const result = await h.fight(shipFight ? st.blueprint : '', r.sectorIndex, offers && shipFight ? {
       threshold: Math.round(lo + r.rng() * (hi - lo)),
       offer: async () => (await chain(/** @type {string} */ (sur.attrs.load))).calm,
-    } : null, st.boarders);
+    } : null, st.boarders, st.environment);
     if (result === 'lost') {
       r.over = 'lost';
       busy = false;

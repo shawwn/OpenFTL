@@ -153,6 +153,7 @@ EVENTS = """
 </textList>
 <eventList name="TEST_HOSTILE">
   <event><text load="TEST_TEXTS"/><ship load="TEST_RAIDER_SHIP" hostile="true"/></event>
+  <event><text>A placeholder raider waits near a bright star.</text><environment type="sun"/><ship load="TEST_RAIDER_SHIP" hostile="true"/></event>
 </eventList>
 <event name="TEST_BOARDERS"><text>Placeholder intruders beam aboard!</text><boarders min="2" max="2" class="human"/></event>
 <event name="TEST_STORE"><text>A placeholder trading post.</text><store/></event>

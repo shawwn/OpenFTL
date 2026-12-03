@@ -155,3 +155,5 @@ button.choice { text-align: left; padding: 12px 14px; border-radius: 12px; borde
 #run-map rect.fleet { fill: rgba(255, 60, 60, 0.18); }
 #run-map .bc.taken circle { stroke: #ff5050; }
 #beam.ready { background: #5ee0c0; color: #05221b; border: 0; }
+#hazard { position: absolute; left: 50%; transform: translateX(-50%); top: 96px; padding: 3px 10px; border-radius: 10px;
+  background: rgba(255,120,40,0.85); color: #1a0800; font-size: 12px; font-weight: 700; pointer-events: none; }

@@ -27,6 +27,13 @@ export const RULES = {
   ftlManned: [0.1, 0.17, 0.25],  // game: FTL charge rate bonus from crew in engines, by skill rank
   teleportSec: [0, 20, 15, 10], // estimate: teleporter recharge by system level
   teleportMax: 4,            // crew sent per use
+  flareEverySec: [28, 34],   // game: solar flares strike every 28 to 34 seconds
+  flareWarnSec: 5,           // game: with a 5 second warning
+  flareRooms: 3,             // estimate: rooms set alight per ship per flare
+  flareDamageChance: 0.3,    // estimate: chance a flared room also takes a point of hull and system damage
+  asteroidEverySec: [6, 12], // estimate: time between asteroid strikes on the player
+  pulsarEverySec: [20, 26],  // estimate: time between pulsar ion bursts
+  pulsarSystems: 2,          // estimate: systems hit per burst
   ionSec: 5,                 // seconds one point of ion keeps a bar locked
   flightSec: 1.1,            // projectile travel time
   shotSpacingSec: 0.18,      // delay between shots in a volley
@@ -47,12 +54,13 @@ const POWER_ORDER = ['shields', 'weapons', 'engines', 'oxygen', 'medbay', 'clone
  *   side: 'player' | 'enemy', bp: ShipBP, layout: Layout, hull: number, maxHull: number,
  *   reactor: number, systems: Map<string, Sys>, weapons: Weapon[], missiles: number,
  *   shieldLayers: number, shieldCharge: number, interior: import('./interior.js').Interior,
- *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number,
+ *   dead: boolean, deadT: number, lostBy: '' | 'hull' | 'crew', ftl: number, teleT: number, reactorLoss: number,
  *   aiT: number, autofire: boolean, art?: any, view?: any,
  * }} Ship
  * @typedef {{from: Ship, to: Ship, weapon: WeaponBP, weaponIndex: number, room: number, t: number, delay: number, aim: {x: number, y: number}}} Projectile
  * @typedef {{type: string, ship: Ship, room?: number, amount?: number, weapon?: WeaponBP, t: number, aim?: {x: number, y: number}}} FxEvent
- * @typedef {{ships: Ship[], projectiles: Projectile[], events: FxEvent[], time: number, rng: () => number}} World
+ * @typedef {{type: string, next: number, warned: boolean, count: number}} Hazard
+ * @typedef {{ships: Ship[], projectiles: Projectile[], events: FxEvent[], time: number, rng: () => number, hazard: Hazard | null}} World
  */
 
 /**
@@ -110,7 +118,7 @@ export function makeShip(data, bp, layout, side, rng, opts = {}) {
   /** @type {Ship} */
   const ship = {
     side, bp, layout, hull: bp.health + boost, maxHull: bp.health + boost, reactor: bp.maxPower + boost * 2, systems, weapons, missiles,
-    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, aiT: 0, autofire: side === 'enemy',
+    shieldLayers: 0, shieldCharge: 0, interior, dead: false, deadT: 0, lostBy: '', ftl: 0, teleT: 0, reactorLoss: 0, aiT: 0, autofire: side === 'enemy',
   };
   autoPower(ship);
   ship.shieldLayers = maxShieldLayers(ship);
@@ -139,7 +147,7 @@ export function weaponPower(ship) {
 
 /** @param {Ship} ship */
 export function freePower(ship) {
-  return ship.reactor - usedPower(ship);
+  return ship.reactor - (ship.reactorLoss ?? 0) - usedPower(ship);
 }
 
 /** Absolute setter: ask for a power level, get the closest allowed. @param {Ship} ship @param {string} name @param {number} want */
@@ -258,8 +266,95 @@ export function systemInRoom(ship, room) {
  * @param {Ship} player @param {Ship | null} enemy @param {() => number} [rng] @returns {World}
  */
 export function makeWorld(player, enemy, rng = Math.random) {
-  return { ships: enemy ? [player, enemy] : [player], projectiles: [], events: [], time: 0, rng };
+  return { ships: enemy ? [player, enemy] : [player], projectiles: [], events: [], time: 0, rng, hazard: null };
 }
+
+/** Normalize an environment name from event data. @param {string} type */
+export function hazardKind(type) {
+  const t = type.toLowerCase();
+  if (t.includes('sun') || t.includes('flare') || t.includes('giant')) return 'sun';
+  if (t.includes('asteroid')) return 'asteroid';
+  if (t.includes('pulsar')) return 'pulsar';
+  if (t.includes('storm')) return 'storm';
+  if (t.includes('nebula')) return 'nebula';
+  return '';
+}
+
+/** @param {[number, number]} range @param {() => number} rng */
+const between = (range, rng) => range[0] + rng() * (range[1] - range[0]);
+
+/** Start a hazard for this fight. @param {World} world @param {string} type */
+export function setHazard(world, type) {
+  const kind = hazardKind(type);
+  if (!kind) return;
+  const every = kind === 'sun' ? RULES.flareEverySec : kind === 'asteroid' ? RULES.asteroidEverySec : RULES.pulsarEverySec;
+  world.hazard = { type: kind, next: world.time + between(/** @type {[number, number]} */ (every), world.rng), warned: false, count: 0 };
+  // estimate: an ion storm halves reactor output for the fight.
+  if (kind === 'storm') for (const s of world.ships) { s.reactorLoss = Math.floor(s.reactor / 2); clampReactor(s); }
+}
+
+/** Drop power that the reactor can no longer supply. @param {Ship} ship */
+function clampReactor(ship) {
+  while (freePower(ship) < 0) {
+    const w = [...ship.weapons].reverse().find((x) => x.powered);
+    if (w) { w.powered = false; continue; }
+    const s = [...ship.systems.values()].reverse().find((x) => !SUBSYSTEMS.has(x.name) && x.name !== 'weapons' && x.power > 0);
+    if (!s) break;
+    s.power -= 1;
+  }
+}
+
+/** @param {World} world @param {number} dt */
+function stepHazard(world, dt) {
+  const hz = world.hazard;
+  if (!hz) return;
+  if (hz.type === 'sun' && !hz.warned && hz.next - world.time <= RULES.flareWarnSec) {
+    hz.warned = true;
+    world.events.push({ type: 'flarewarn', ship: world.ships[0], t: world.time });
+  }
+  if (world.time < hz.next) return;
+  const rng = world.rng;
+  hz.count += 1;
+  if (hz.type === 'sun') {
+    for (const ship of world.ships) {
+      if (ship.dead) continue;
+      const rooms = [...ship.layout.rooms].sort(() => rng() - 0.5).slice(0, RULES.flareRooms);
+      for (const r of rooms) {
+        igniteRoom(ship.interior, r.id, rng);
+        if (rng() < RULES.flareDamageChance) {
+          ship.hull = Math.max(0, ship.hull - 1);
+          const sys = systemInRoom(ship, r.id);
+          if (sys) { sys.damage = Math.min(sys.level, sys.damage + 1); clampPower(ship); }
+          if (ship.hull <= 0) destroy(world, ship, { ship, room: r.id, t: world.time });
+        }
+      }
+    }
+    world.events.push({ type: 'flare', ship: world.ships[0], t: world.time });
+    hz.warned = false;
+    hz.next = world.time + between(/** @type {[number, number]} */ (RULES.flareEverySec), rng);
+  } else if (hz.type === 'asteroid') {
+    const ship = world.ships[0];
+    const r = ship.layout.rooms[Math.floor(rng() * ship.layout.rooms.length)];
+    // Asteroids behave like a 1 damage shot: a shield layer stops one.
+    if (r) resolve(world, { from: ship, to: ship, weapon: ASTEROID, weaponIndex: -1, room: r.id, t: 0, delay: 0, aim: { x: rng(), y: rng() } });
+    hz.next = world.time + between(/** @type {[number, number]} */ (RULES.asteroidEverySec), rng);
+  } else if (hz.type === 'pulsar') {
+    for (const ship of world.ships) {
+      const sys = [...ship.systems.values()].filter((x) => !SUBSYSTEMS.has(x.name)).sort(() => rng() - 0.5).slice(0, RULES.pulsarSystems);
+      // Ion amount follows the formula on the game wiki's hazard page: 1 + half the system's power.
+      for (const x of sys) lockIon(ship, x, 1 + Math.floor(0.5 * x.power));
+    }
+    world.events.push({ type: 'pulsar', ship: world.ships[0], t: world.time });
+    hz.next = world.time + between(/** @type {[number, number]} */ (RULES.pulsarEverySec), rng);
+  } else hz.next = Infinity;
+}
+
+/** @type {WeaponBP} */
+const ASTEROID = {
+  name: 'ASTEROID', type: 'ASTEROID', title: 'Asteroid', short: 'Asteroid', damage: 1, shots: 1, sp: 0, missiles: 0,
+  ion: 0, sysDamage: 0, persDamage: 0, cooldown: 1, power: 0, fireChance: 0, breachChance: 0, image: '', weaponArt: '',
+  length: 0, cost: 0, rarity: 0,
+};
 
 /** @param {World} world @param {Ship} ship @returns {Ship | undefined} */
 export function other(world, ship) {
@@ -411,6 +506,7 @@ function lockIon(ship, sys, amount) {
  */
 export function step(world, dt, ai) {
   world.time += dt;
+  stepHazard(world, dt);
   for (const ship of world.ships) {
     if (ship.dead) {
       ship.deadT += dt;

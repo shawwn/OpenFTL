@@ -531,6 +531,28 @@ export function render(ctx, world, layout, ui) {
     fitView(player, { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y });
   }
   drawBackdrop(ctx, layout.w, layout.h, world.time);
+  const hz = world.hazard;
+  if (hz?.type === 'sun') {
+    const until = hz.next - world.time;
+    const glow = until < RULES.flareWarnSec ? 0.25 + 0.2 * Math.sin(world.time * 10) : 0.12;
+    const g = ctx.createRadialGradient(layout.w, 0, 10, layout.w, 0, Math.max(layout.w, layout.h));
+    g.addColorStop(0, `rgba(255,170,60,${glow + 0.2})`);
+    g.addColorStop(1, 'rgba(255,120,40,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, layout.w, layout.h);
+  } else if (hz?.type === 'nebula' || hz?.type === 'storm') {
+    ctx.fillStyle = hz.type === 'storm' ? 'rgba(120,80,255,0.12)' : 'rgba(150,90,200,0.1)';
+    ctx.fillRect(0, 0, layout.w, layout.h);
+  } else if (hz?.type === 'asteroid') {
+    ctx.fillStyle = '#6b5a4a';
+    for (let k = 0; k < 14; k++) {
+      const x = ((k * 137 + world.time * (20 + (k % 5) * 9)) % (layout.w + 80)) - 40;
+      const y = (k * 89) % layout.h;
+      ctx.beginPath();
+      ctx.arc(x, y, 3 + (k % 4) * 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
   if (enemy) {
     ctx.strokeStyle = 'rgba(255,120,90,0.25)';
     ctx.lineWidth = 1;
